@@ -51,6 +51,22 @@
     ],
     "nether": [
         {
+            "name": "Morogwin portal",
+            "x": 2061,
+            "y": 88,
+            "z": -29,
+            "type": "portal",
+            "features": []
+        },
+        {
+            "name": "Osaka portal",
+            "x": 2572,
+            "y": 60,
+            "z": -80,
+            "type": "portal",
+            "features": []
+        },
+        {
             "name": "Lave Ravine portal",
             "x": 751,
             "y": 85,
@@ -1381,6 +1397,22 @@
             "features": []
         },
         {
+            "name": "Osaka Portal",
+            "x": 20567,
+            "y": 65,
+            "z": -648,
+            "type": "portal",
+            "features": []
+        },
+        {
+            "name": "Uji",
+            "x": 20466,
+            "y": 64,
+            "z": -353,
+            "type": "village",
+            "features": []
+        },
+        {
             "name": "Osaka",
             "x": 20239,
             "y": 63,
@@ -1410,7 +1442,7 @@
             "y": 71,
             "z": -342,
             "type": "village",
-            "features": []
+            "features": ["portal"]
         },
         {
             "name": "Snoozlia Julia Hole",
@@ -2434,6 +2466,14 @@
             "y": 69,
             "z": 84,
             "type": "portal",
+            "features": []
+        },
+        {
+            "name": "Glista",
+            "x": 18519,
+            "y": 78,
+            "z": -710,
+            "type": "village",
             "features": []
         },
         {
