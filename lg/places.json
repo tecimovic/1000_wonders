@@ -2517,6 +2517,14 @@
             "features": []
         },
         {
+            "name": "Ville Dauphine",
+            "x": 18613,
+            "y": 85,
+            "z": 3389,
+            "type": "village",
+            "features": []
+        },
+        {
             "name": "Deus Illuminae",
             "x": 18988,
             "y": 63,

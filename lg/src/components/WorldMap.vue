@@ -361,6 +361,29 @@ function geyserVent(cx, cz, r) {
   return { cx: cx + v.dx * r, cy: cz + v.dz * r, rx: v.rx * r, ry: v.ry * r }
 }
 
+// "Trail ruin" icon: a crumbling stone wall on a base slab — a tall broken
+// pillar on the left, the top stepping down jaggedly to the right, an arched
+// doorway through it, and a fallen block lying beside it. In [-1, 1] unit
+// space, the wall traced clockwise from the base's bottom-left corner.
+const RUIN_WALL = [
+  [-1, 1], [-1, 0.72], [-0.88, 0.72], [-0.88, -0.82], [-0.72, -1],
+  [-0.6, -0.86], [-0.48, -0.95], [-0.42, -0.45], [-0.22, -0.55],
+  [-0.08, -0.2], [0.1, -0.3], [0.22, 0.05], [0.42, -0.02],
+  [0.52, 0.72], [1, 0.72], [1, 1]
+]
+const RUIN_BLOCK = [[0.6, 0.72], [0.66, 0.4], [0.94, 0.46], [0.9, 0.72]]
+
+function ruinPoints(shape, cx, cz, r) {
+  return shape.map(([dx, dz]) => `${cx + dx * r},${cz + dz * r}`).join(' ')
+}
+
+// The arched doorway: straight jambs from the base up to a semicircular top.
+function ruinDoorPath(cx, cz, r) {
+  const x0 = cx - 0.62 * r, x1 = cx - 0.14 * r
+  const bottom = cz + 0.72 * r, spring = cz + 0.12 * r, rad = 0.24 * r
+  return `M ${x0} ${bottom} L ${x0} ${spring} A ${rad} ${rad} 0 0 1 ${x1} ${spring} L ${x1} ${bottom} Z`
+}
+
 function isSelected(m) {
   const s = props.selectedCoords
   return s !== null && s.mapId === props.mapId && s.wx === m.wx && s.wz === m.wz
@@ -826,6 +849,29 @@ function fontReset()    { fontScale.value = DEFAULT_FONT_SCALE }
             v-bind="drop"
             :fill="iconColor(m)"
             pointer-events="none"
+          />
+        </template>
+        <template v-else-if="m.description === 'trail ruin'">
+          <polygon
+            :points="ruinPoints(RUIN_WALL, m.x, m.z, (hoveredId === m.id ? 4000 : 2500) * dotScale)"
+            :fill="iconColor(m)"
+            style="cursor: pointer"
+            @mouseenter="hoveredId = m.id"
+            @mouseleave="hoveredId = null"
+            @click.stop="selectMarker(m)"
+          />
+          <path
+            :d="ruinDoorPath(m.x, m.z, (hoveredId === m.id ? 4000 : 2500) * dotScale)"
+            fill="#0a0a18"
+            pointer-events="none"
+          />
+          <polygon
+            :points="ruinPoints(RUIN_BLOCK, m.x, m.z, (hoveredId === m.id ? 4000 : 2500) * dotScale)"
+            :fill="iconColor(m)"
+            style="cursor: pointer"
+            @mouseenter="hoveredId = m.id"
+            @mouseleave="hoveredId = null"
+            @click.stop="selectMarker(m)"
           />
         </template>
         <circle
