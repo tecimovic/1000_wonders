@@ -2477,6 +2477,54 @@
             "features": []
         },
         {
+            "name": "Hashinido",
+            "x": 20775,
+            "y": 125,
+            "z": 60,
+            "type": "village",
+            "features": []
+        },
+        {
+            "name": "Hashimoto",
+            "x": 20816,
+            "y": 122,
+            "z": -152,
+            "type": "village",
+            "features": []
+        },
+        {
+            "name": "Deep Forest Ruins",
+            "x": 20695,
+            "y": 91,
+            "z": 875,
+            "type": "trail ruin",
+            "features": []
+        },
+        {
+            "name": "Pequod Ruins",
+            "x": 19201,
+            "y": 64,
+            "z": 2475,
+            "type": "trail ruin",
+            "features": []
+        },
+        {
+            "name": "LGS Pequod",
+            "x": 19779,
+            "y": 65,
+            "z": 1823,
+            "type": "ship",
+            "features": []
+        },
+        {
+            "name": "Deus Illuminae",
+            "x": 18988,
+            "y": 63,
+            "z": 2741,
+            "type": "village",
+            "features": []
+        },
+        {
             "name": "Viribus",
             "x": 8186,
             "y": 69,
