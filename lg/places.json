@@ -2541,6 +2541,14 @@
             "features": []
         },
         {
+            "name": "Acacia Camp",
+            "x": 18381,
+            "y": 84,
+            "z": 5503,
+            "type": "tent",
+            "features": []
+        },
+        {
             "name": "Viribus",
             "x": 8186,
             "y": 69,
