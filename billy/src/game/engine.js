@@ -2,14 +2,15 @@
 // refresh rate), drawing to a canvas at the room's native resolution. The
 // page scales the canvas up with crisp pixels.
 
-import { TILE, COLS, ROWS, parseRoom, checkWorld } from './room.js'
+import { TILE, COLS, ROWS, WATER, WATER_DEATH_MESSAGE, parseRoom, checkWorld } from './room.js'
 import { ROOMS, DOORS } from './rooms.js'
-import { createPlayer, createPlayerAtDoor, updatePlayer, hitbox } from './player.js'
+import { createPlayer, createPlayerAtDoor, updatePlayer, letGo, hitbox } from './player.js'
+import { createRopes, updateRope, ropePoint } from './ropes.js'
 import { createMonsters, updateMonster, monsterHitbox, deathMessage } from './monsters.js'
 import { createObjects, objectHitbox, collectObject } from './objects.js'
 import {
   billySprite, objectSprite, tileSprites, doorSprites,
-  monsterSprites, deathSprite, DEATH_ANIMATION_FRAMES, DEATH_FRAME_OFFSET_X
+  monsterSprites, deathSprite, waterSprites, ROPE_COLORS, DEATH_ANIMATION_FRAMES, DEATH_FRAME_OFFSET_X
 } from './sprites.js'
 
 export const WIDTH = COLS * TILE
@@ -19,17 +20,21 @@ const STEP_MS = 1000 / 60
 // How long the gravestone stands alone before the "you died" screen.
 const DEAD_PAUSE_FRAMES = 30
 const NO_INPUT = { walk: 0, jump: false }
+// How far (px) his feet must sink into water before he drowns.
+const WATER_GRACE = 3
+// Water is drawn over Billy, a little see-through, so he sinks into it.
+const WATER_ALPHA = 0.85
 
 /**
  * Creates the game on `canvas`, reading the controls from `input` ({ walk,
  * jump }, see input.js). `onStatus` is called with { state, roomTitle,
  * roomDescription, roomNumber, roomCount, inventory, deathMessage } whenever
  * one of those changes. roomNumber counts from 1.
- * inventory is a list of object types (e.g. ['key'], see objects.js). deathMessage is the
- * message of the monster that killed Billy (null while he's alive). state is
+ * inventory is a list of object types (e.g. ['key'], see objects.js). deathMessage is
+ * what killed Billy: the monster's death message, or the water's (null while he's alive). state is
  * one of:
  *   'playing'
- *   'dying'   touched a monster; the death animation is running
+ *   'dying'   touched a monster or fell into water; the death animation is running
  *   'dead'    the animation is over (show "you died")
  *   'won'     Billy walked through an open door whose other side is the
  *             outside: he's free
@@ -45,7 +50,7 @@ export function createGame(canvas, input, { onStatus = () => {} } = {}) {
   canvas.height = HEIGHT
   const ctx = canvas.getContext('2d')
 
-  let room, roomIndex, tiles, doorImages, monsterImage, player, monsters, objects, killer, state, frame, deathTick, inventory
+  let room, roomIndex, tiles, water, doorImages, monsterImage, player, monsters, ropes, objects, killedBy, state, frame, deathTick, inventory
   // Objects picked up so far: room id → indices into that room's `objects`.
   let taken
   // How Billy entered the current room, to replay it after a death:
@@ -63,7 +68,7 @@ export function createGame(canvas, input, { onStatus = () => {} } = {}) {
       roomNumber: roomIndex + 1,
       roomCount: ROOMS.length,
       inventory: [...inventory],
-      deathMessage: killer ? deathMessage(killer) : null
+      deathMessage: killedBy
     })
   }
 
@@ -80,14 +85,16 @@ export function createGame(canvas, input, { onStatus = () => {} } = {}) {
     room = parseRoom(ROOMS[index], DOORS)
     room.unlockDoors(inventory)
     tiles = tileSprites(room.colors)
+    water = waterSprites(room.colors)
     monsterImage = monsterSprites(room.colors)
     doorImages = doorSprites(room.colors)
     const door = doorId ? room.doors.find(d => d.id === doorId) : null
     player = door ? createPlayerAtDoor(room, door) : createPlayer(room)
     monsters = createMonsters(room)
+    ropes = createRopes(room)
     objects = createObjects(room)
     for (const i of taken[room.id] ?? []) objects[i].collected = true
-    killer = null
+    killedBy = null
     input.walk = 0
     state = 'playing'
     frame = 0
@@ -128,6 +135,18 @@ export function createGame(canvas, input, { onStatus = () => {} } = {}) {
       box.bottom > d.topRow * TILE && box.top < (d.bottomRow + 1) * TILE) ?? null
   }
 
+  /** Whether Billy's feet are in water (deeper than WATER_GRACE). */
+  function inWater() {
+    const box = hitbox(player)
+    const bottom = box.bottom - WATER_GRACE
+    for (let row = Math.floor(box.top / TILE); row * TILE < bottom; row++) {
+      for (let col = Math.floor(box.left / TILE); col * TILE < box.right; col++) {
+        if (room.isWater(col, row)) return true
+      }
+    }
+    return false
+  }
+
   /** The monster Billy touches, or null. */
   function touchedMonster() {
     const box = hitbox(player)
@@ -139,15 +158,19 @@ export function createGame(canvas, input, { onStatus = () => {} } = {}) {
 
   function update() {
     frame++
-    // Monsters keep going whatever Billy does, even after he's gone.
+    // Monsters and ropes keep going whatever Billy does, even after he's gone.
     for (const m of monsters) updateMonster(m, room)
+    for (const r of ropes) updateRope(r)
     if (state === 'playing') {
-      updatePlayer(player, input, room)
+      updatePlayer(player, input, room, ropes)
       // Walking into a wall stops him: he doesn't keep pushing against it.
       if (player.blocked) input.walk = 0
-      killer = touchedMonster()
-      if (killer) {
+      const killer = touchedMonster()
+      killedBy = killer ? deathMessage(killer) : inWater() ? WATER_DEATH_MESSAGE : null
+      if (killedBy) {
         state = 'dying'
+        // Off the rope: he drops to the ground (or the riverbed) first.
+        letGo(player)
         player.moveDir = 0
         status()
         return
@@ -182,7 +205,8 @@ export function createGame(canvas, input, { onStatus = () => {} } = {}) {
 
     for (let row = 0; row < ROWS; row++) {
       for (let col = 0; col < COLS; col++) {
-        const img = tiles[room.tiles[row][col]]
+        const tile = room.tiles[row][col]
+        const img = tile === WATER ? null : tiles[tile]
         if (img) ctx.drawImage(img, col * TILE, row * TILE)
       }
     }
@@ -192,10 +216,14 @@ export function createGame(canvas, input, { onStatus = () => {} } = {}) {
     }
 
     // Doors sit in walls: brick behind (it shows at the arch's corners).
+    // Invisible doors aren't drawn: they look like a gap in the wall.
     for (const d of room.doors) {
+      if (d.invisible) continue
       for (let row = d.topRow; row <= d.bottomRow; row++) ctx.drawImage(tiles['#'], d.col * TILE, row * TILE)
       ctx.drawImage(d.locked ? doorImages.locked : doorImages.open, d.col * TILE, d.topRow * TILE)
     }
+
+    for (const r of ropes) drawRope(r)
 
     for (const m of monsters) {
       ctx.drawImage(monsterImage(m), Math.round(m.x), Math.round(m.y))
@@ -209,6 +237,30 @@ export function createGame(canvas, input, { onStatus = () => {} } = {}) {
     } else {
       ctx.drawImage(billySprite(player), x, y)
     }
+
+    // Water last, over Billy, so whatever falls in sinks into it.
+    ctx.globalAlpha = WATER_ALPHA
+    for (let row = 0; row < ROWS; row++) {
+      for (let col = 0; col < COLS; col++) {
+        if (room.tiles[row][col] !== WATER) continue
+        const surface = row === 0 || room.tiles[row - 1][col] !== WATER
+        ctx.drawImage(water(surface, frame), col * TILE, row * TILE)
+      }
+    }
+    ctx.globalAlpha = 1
+  }
+
+  // A rope: a twisted line of pixels from its anchor (a knot) to its frayed end.
+  function drawRope(r) {
+    for (let s = 0; s <= r.length; s++) {
+      const p = ropePoint(r, s)
+      ctx.fillStyle = Math.floor(s / 2) % 2 ? ROPE_COLORS.light : ROPE_COLORS.dark
+      ctx.fillRect(Math.floor(p.x), Math.floor(p.y), 1, 1)
+    }
+    ctx.fillStyle = ROPE_COLORS.knot
+    ctx.fillRect(Math.floor(r.x) - 1, Math.floor(r.y), 3, 2)
+    const end = ropePoint(r, r.length)
+    ctx.fillRect(Math.floor(end.x) - 1, Math.floor(end.y), 3, 2)
   }
 
   function loop(time) {

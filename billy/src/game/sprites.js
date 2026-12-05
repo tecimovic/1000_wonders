@@ -26,6 +26,21 @@ const BILLY_LEGS = {
   pass: ['.BBBBBB.', '..BBBB..', '...BB...', '...NNN..']
 }
 
+// Hanging from a rope: both arms reach forward and up to his front paws at
+// (7, 7) (see HAND_X/HAND_Y in player.js), legs dangling.
+const BILLY_HANG = [
+  ...BILLY_TOP.slice(0, 7),
+  '.BBBBBDN',
+  'BDBLLDN.',
+  'BBBLLB..',
+  '.BBLLB..',
+  '.BBLLBB.',
+  '.BBBBBB.',
+  '..BB.BB.',
+  '.BB..BB.',
+  '.NN..NN.'
+]
+
 // B fur, D darker fur (ear, arms, mouth), L belly, N nose and paws, K eye.
 const BILLY_PALETTE = { B: '#a86e3e', D: '#7a4c28', L: '#d6aa76', N: '#3a2418', K: '#1a1030' }
 
@@ -83,6 +98,7 @@ function billySprites() {
         [-1]: makeSprite(rows, BILLY_PALETTE, true)
       }
     }
+    billyCache.hang = { 1: makeSprite(BILLY_HANG, BILLY_PALETTE), [-1]: makeSprite(BILLY_HANG, BILLY_PALETTE, true) }
   }
   return billyCache
 }
@@ -90,7 +106,8 @@ function billySprites() {
 /** The sprite canvas for the player in his current state. */
 export function billySprite(player) {
   let pose = 'stand'
-  if (!player.onGround) pose = AIR_POSE
+  if (player.rope) pose = 'hang'
+  else if (!player.onGround) pose = AIR_POSE
   else if (player.walkTick > 0) pose = WALK_CYCLE[Math.floor(player.walkTick / FRAMES_PER_STEP) % WALK_CYCLE.length]
   return billySprites()[pose][player.facing]
 }
@@ -101,6 +118,51 @@ export function tileSprites(colors) {
     '=': makeSprite(PLANK, { P: colors.platform, p: colors.platformShade })
   }
 }
+
+// Water (~): the top tile has wave crests (transparent between them), the
+// ones below are deeper. Both roll sideways, 2 px per frame of animation.
+const WATER_SURFACE = [
+  'W.....WW',
+  'wWW..WWw',
+  'wwwWWwww',
+  'wwwwwwww',
+  'wwwwwwdw',
+  'wwwwwwww',
+  'wdwwwwww',
+  'wwwwwwww'
+]
+
+const WATER_DEEP = [
+  'dddddddd',
+  'ddwddddd',
+  'dddddddd',
+  'dddddwdd',
+  'dddddddd',
+  'dddddddd',
+  'wddddddd',
+  'dddddddd'
+]
+
+const WATER_FRAMES = 4
+const WATER_FRAMES_EVERY = 12
+
+function rollRows(rows, by) {
+  return rows.map(row => row.slice(-by) + row.slice(0, -by))
+}
+
+/** `(surface, frame) => canvas`: the water tile sprite, in the room's colors. */
+export function waterSprites(colors) {
+  const palette = { W: colors.waterLight, w: colors.water, d: colors.waterDeep }
+  const make = (rows, dir) => Array.from({ length: WATER_FRAMES }, (_, i) =>
+    makeSprite(rollRows(rows, ((dir * 2 * i) % 8 + 8) % 8 || 8), palette))
+  const surface = make(WATER_SURFACE, 1)
+  const deep = make(WATER_DEEP, -1)
+  return (isSurface, frame) => (isSurface ? surface : deep)[Math.floor(frame / WATER_FRAMES_EVERY) % WATER_FRAMES]
+}
+
+// Ropes (ropes.js) are drawn pixel by pixel in engine.js, in these colors:
+// two strands twisted together, and a knot at each end.
+export const ROPE_COLORS = { light: '#e3c48c', dark: '#9c7646', knot: '#5a3a1a' }
 
 // Doors are 8 wide and 8 × (number of D tiles) tall; these are 16 tall,
 // drawn over the wall's brick. Locked: planks with a padlock. Open: the

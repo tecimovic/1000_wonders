@@ -2533,6 +2533,14 @@
             "features": []
         },
         {
+            "name": "Fall Charm Cabin",
+            "x": 18437,
+            "y": 70,
+            "z": 3528,
+            "type": "house",
+            "features": []
+        },
+        {
             "name": "Viribus",
             "x": 8186,
             "y": 69,

@@ -83,7 +83,7 @@ billy/              "Dead Set Billy": a retro platformer on a canvas. → /billy
   src/              App.vue, components/GameScreen.vue (inventory, canvas,
                     overlays, touch buttons), game/ (the engine, plain JS:
                     engine.js, player.js, room.js, rooms.js, objects.js,
-                    monsters.js, sprites.js, input.js).
+                    monsters.js, ropes.js, sprites.js, input.js).
 tommix/             "Tommix": a psychedelic songbook for the Tommix filk (a
   index.html,       1990s Linux parody of The Who's Tommy, originally posted at
   vite.config.js,   https://platycore.org/?p=396), over a self-playing pinball
@@ -296,12 +296,15 @@ platycore.com also answers on plain `http://`, so `train/src/main.js` switches
 "Dead Set Billy" is a retro platformer (our own art; Billy is a little
 capybara on two legs): walk, jump, collect keys into the inventory, go
 through the doors they unlock, and avoid the deadly monsters (cacti, a
-parrot, bats and a hedgehog). Two rooms: the first room's key opens the door
+parrots, bats, a hedgehog, and water). Three rooms: the first room's key opens the door
 to "The bat belfry" (and back: doors work both ways), whose golden key opens
-the way out, the end of the game. Dying retries the current room. The world
-is rooms (ASCII maps, objects, monsters) and doors: each door links two
+the door to "Over the river and far away...", where Billy swings across a
+river on a rope (a reusable mechanic: jump on, hang on, jump off) past a
+parrot, and walks out through an invisible door (a gap in the wall), the end
+of the game. Dying retries the current room. The world
+is rooms (ASCII maps, objects, monsters, ropes) and doors: each door links two
 rooms, one on each side, and is either unlocked or locked with one specific
-key (both in `billy/src/game/rooms.js`). The engine is plain JS in
+key, or invisible (never locked, not drawn) (both in `billy/src/game/rooms.js`). The engine is plain JS in
 `billy/src/game/`, and Vue only wraps the canvas.
 
 **Before working on Billy, read `billy/doc/billy-maintanence.md`.** It covers

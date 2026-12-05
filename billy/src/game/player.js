@@ -8,11 +8,16 @@
 // - Walking off a ledge drops him straight down.
 // - Hitting a wall in mid-air stops the sideways motion; he drops on down.
 // - Holding jump jumps again as soon as he lands.
+// - In mid-air he grabs any swinging rope he touches (see ropes.js) and
+//   hangs on where he grabbed it, swinging along. Left/right turn him
+//   around; a fresh press of jump jumps off it that way, faster if the rope
+//   swings that way too. He can't grab the rope he just left before landing.
 //
 // Positions are in pixels; x, y is the top-left of his 8×16 sprite. One
 // update is one frame at 60 fps.
 
 import { TILE } from './room.js'
+import { ROPE, ropePoint, ropeVelocity, ropeTouch } from './ropes.js'
 
 export const PHYSICS = {
   walkSpeed: 0.8,   // px per frame
@@ -31,6 +36,11 @@ const HIT_WIDTH = 6
 
 const EPS = 0.001
 
+// Where his front paws are on the hanging sprite (facing right; mirrored,
+// the paws are at x = 0): the point that sticks to the rope.
+const HAND_X = 7
+const HAND_Y = 7
+
 export function createPlayer(room) {
   return {
     x: room.start.col * TILE,
@@ -40,7 +50,11 @@ export function createPlayer(room) {
     moveDir: 0,      // -1, 0, 1: walking direction, or the direction of the current jump/fall
     facing: 1,       // -1 left, 1 right
     walkTick: 0,     // drives the walking animation
-    blocked: false   // true when he walked into a wall on the ground this frame
+    blocked: false,  // true when he walked into a wall on the ground this frame
+    airSpeed: PHYSICS.walkSpeed,  // sideways speed of the current jump
+    rope: null,      // while hanging: { index, along } (rope index, px below its anchor)
+    lastRope: null,  // the rope he jumped off; he can't grab it again before landing
+    jumpHeld: false  // whether jump was held last frame (letting go needs a fresh press)
   }
 }
 
@@ -89,17 +103,82 @@ function supportedAt(room, x, row) {
   return false
 }
 
+/** Puts his paws on his rope's grab point. Lets go if that's inside a wall. */
+function hangOn(p, room, ropes) {
+  const pt = ropePoint(ropes[p.rope.index], p.rope.along)
+  const x = pt.x - (p.facing > 0 ? HAND_X : 0)
+  const y = pt.y - HAND_Y
+  if (hitsWall(room, x, y)) {
+    letGo(p)
+    return
+  }
+  p.x = x
+  p.y = y
+}
+
+/** Drops off the rope (no jump): straight down. */
+export function letGo(p) {
+  if (!p.rope) return
+  p.lastRope = p.rope.index
+  p.rope = null
+  p.vy = 0
+  p.moveDir = 0
+}
+
+function grabRope(p, ropes) {
+  const box = hitbox(p)
+  for (let i = 0; i < ropes.length; i++) {
+    if (i === p.lastRope) continue
+    const along = ropeTouch(ropes[i], box, p.y + HAND_Y)
+    if (along !== null) {
+      p.rope = { index: i, along }
+      p.vy = 0
+      p.moveDir = 0
+      return true
+    }
+  }
+  return false
+}
+
+function updateOnRope(p, input, room, ropes) {
+  if (input.walk) p.facing = input.walk
+  if (input.jump && !p.jumpHeld) {
+    // Jump off, the way he faces, with some of the rope's swing.
+    const swing = ropeVelocity(ropes[p.rope.index], p.rope.along).x * p.facing
+    p.airSpeed = Math.min(ROPE.maxAirSpeed, PHYSICS.walkSpeed + Math.max(0, swing) * ROPE.launchBoost)
+    p.lastRope = p.rope.index
+    p.rope = null
+    p.moveDir = p.facing
+    p.vy = -PHYSICS.jumpSpeed
+    return
+  }
+  hangOn(p, room, ropes)
+}
+
 /**
  * Advances the player by one frame. `input` is { walk, jump }: walk is the
  * direction he's been told to walk (-1, 0, 1), jump whether jump is held.
+ * `ropes` are the room's ropes (ropes.js), already moved for this frame.
  */
-export function updatePlayer(p, input, room) {
-  const dir = input.walk
+export function updatePlayer(p, input, room, ropes = []) {
   p.blocked = false
+  if (p.rope) {
+    p.walkTick = 0
+    updateOnRope(p, input, room, ropes)
+    p.jumpHeld = input.jump
+    return
+  }
+  updateFree(p, input, room, ropes)
+  p.jumpHeld = input.jump
+}
+
+function updateFree(p, input, room, ropes) {
+  const dir = input.walk
 
   if (p.onGround) {
     p.moveDir = dir
     if (dir) p.facing = dir
+    p.airSpeed = PHYSICS.walkSpeed
     if (input.jump) {
       p.vy = -PHYSICS.jumpSpeed
       p.onGround = false
@@ -108,7 +187,7 @@ export function updatePlayer(p, input, room) {
 
   // ── Horizontal ──
   if (p.moveDir) {
-    const nx = p.x + p.moveDir * PHYSICS.walkSpeed
+    const nx = p.x + p.moveDir * (p.onGround ? PHYSICS.walkSpeed : p.airSpeed)
     if (!hitsWall(room, nx, p.y)) {
       p.x = nx
     } else {
@@ -148,6 +227,7 @@ export function updatePlayer(p, input, room) {
           ny = r * TILE - PLAYER_HEIGHT
           p.vy = 0
           p.onGround = true
+          p.lastRope = null
           break
         }
       }
@@ -164,6 +244,7 @@ export function updatePlayer(p, input, room) {
       }
     }
     p.y = ny
+    if (!p.onGround && grabRope(p, ropes)) hangOn(p, room, ropes)
   }
 
   p.walkTick = p.onGround && p.moveDir ? p.walkTick + 1 : 0

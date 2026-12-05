@@ -27,11 +27,12 @@ Vue 3 apps:
 - **[/billy/](http://platycore.com/billy/)**: *Dead Set Billy*, a retro
   8-bit-style platformer starring a little capybara. Walk, jump from platform
   to platform, grab the key, and unlock the door to the next room, without
-  touching the cacti, the parrot, the bats or the hedgehog. Two rooms: get
-  the golden key in the bat belfry to escape for good. Doors work both ways,
-  so you can always go back.
+  touching the cacti, the parrots, the bats or the hedgehog. Three rooms:
+  get the golden key in the bat belfry, then swing across the river on a
+  rope (and mind the parrot: capybaras swim, Billy doesn't) to escape for
+  good. Doors work both ways, so you can always go back.
   Tap left or right and Billy keeps walking on his own (down stops him);
-  jump with ↑ or Space. On a phone there are on-screen buttons.
+  jump with ↑ or Space (on a rope, jump again to let go). On a phone there are on-screen buttons.
 - **[/tommix/](http://platycore.com/tommix/)**: *Tommix*, a psychedelic
   songbook for a late-1990s filk that turned The Who's *Tommy* into a rock
   opera about Linux, kernels and core dumps. All 23 songs, word for word, over
