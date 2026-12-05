@@ -17,9 +17,20 @@ export const OBJECT_TYPES = {
     height: 8,
     // Where it can be touched, relative to its top-left.
     hitbox: { left: 1, right: 7, top: 0, bottom: 8 },
-    // Having a key opens every door in the room. It isn't used up.
-    onCollect({ room }) {
-      for (const door of room.doors) door.locked = false
+    // Opens the doors whose `key` is 'key' (DOORS in rooms.js). It isn't used up:
+    // Billy carries it on, and it opens such doors in later rooms too.
+    onCollect({ room, inventory }) {
+      room.unlockDoors(inventory)
+    }
+  },
+  goldenKey: {
+    name: 'Golden key',
+    width: 8,
+    height: 8,
+    hitbox: { left: 0, right: 8, top: 0, bottom: 8 },
+    // Opens the doors whose `key` is 'goldenKey'.
+    onCollect({ room, inventory }) {
+      room.unlockDoors(inventory)
     }
   }
 }

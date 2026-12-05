@@ -44,6 +44,21 @@ export function createPlayer(room) {
   }
 }
 
+/**
+ * The player standing just inside `door` (see room.js), on the floor of its
+ * bottom tile, facing into the room: where he appears after coming in
+ * through it. Doors in the left half of the room are taken to be in the left
+ * wall, the others in the right wall.
+ */
+export function createPlayerAtDoor(room, door) {
+  const p = createPlayer(room)
+  const inLeftWall = door.col < room.tiles[0].length / 2
+  p.x = inLeftWall ? (door.col + 1) * TILE : door.col * TILE - PLAYER_WIDTH
+  p.y = (door.bottomRow + 1) * TILE - PLAYER_HEIGHT
+  p.facing = inLeftWall ? 1 : -1
+  return p
+}
+
 /** The player's collision box, in pixels. */
 export function hitbox(p) {
   return { left: p.x + HIT_LEFT, right: p.x + HIT_LEFT + HIT_WIDTH, top: p.y, bottom: p.y + PLAYER_HEIGHT }

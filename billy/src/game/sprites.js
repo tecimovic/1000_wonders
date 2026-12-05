@@ -163,11 +163,31 @@ const KEY_ROWS = [
   '...YYY..'
 ]
 
+const GOLDEN_KEY_ROWS = [
+  'G.G.G...',
+  'GGGGG...',
+  'GgRgG...',
+  '.GGG....',
+  '..G.....',
+  '..GGG...',
+  '..G.....',
+  '..GG....'
+]
+
 const OBJECT_ART = {
   // The key cycles through these colors, so it's easy to spot.
   key: {
     framesEvery: 6,
     frames: ['#ffe14d', '#ff8a3d', '#ff4d8b', '#7df9ff'].map(color => ({ rows: KEY_ROWS, palette: { Y: color } }))
+  },
+  // A fancier key: a crown-shaped bow, solid gold, with a glint that runs
+  // down it.
+  goldenKey: {
+    framesEvery: 5,
+    frames: [-1, 0, 2, 4, 6, -1, -1, -1].map(glintRow => ({
+      rows: GOLDEN_KEY_ROWS.map((row, y) => (y === glintRow ? row.replace(/G/g, 'W') : row)),
+      palette: { G: '#f5c518', g: '#a87a08', W: '#fffbe0', R: '#e0303a' }
+    }))
   }
 }
 
@@ -235,6 +255,64 @@ const MONSTER_ART = {
         'T..GG...',
         '...G....',
         '........'
+      ]
+    ]
+  },
+  // A little bat with red eyes, flapping. It's symmetric, so its vertical
+  // `dir` mirroring it doesn't matter.
+  bat: {
+    framesEvery: 6,
+    // W wings, w wing bones, B body, E eyes.
+    palette: { W: '#7a4fb8', w: '#4a2c78', B: '#2e1a4a', E: '#ff3b3b' },
+    frames: [
+      [
+        'W......W',
+        'WW.BB.WW',
+        'wWWEEWWw',
+        'w.WBBW.w',
+        '...BB...',
+        '........',
+        '........',
+        '........'
+      ],
+      [
+        '........',
+        '...BB...',
+        '..WEEW..',
+        '.WWBBWW.',
+        'WwWBBWwW',
+        'w..w.w.w',
+        '........',
+        '........'
+      ]
+    ]
+  },
+  // A hedgehog, facing right: spiky back, pink face, black nose. Its feet
+  // shuffle.
+  hedgehog: {
+    framesEvery: 10,
+    // S spines, s spine tips, F face, N nose, K eye, P paws.
+    palette: { S: '#6b4a2e', s: '#d8c3a0', F: '#f0b8a0', N: '#1a1030', K: '#1a1030', P: '#8a5a3a' },
+    frames: [
+      [
+        '........',
+        '........',
+        '..s.s...',
+        '.sSsSs..',
+        'sSSSSSFF',
+        'SSSSSFKF',
+        'SSSSSFFN',
+        '.P...P..'
+      ],
+      [
+        '........',
+        '........',
+        '...s.s..',
+        '.sSsSs..',
+        'sSSSSSFF',
+        'SSSSSFKF',
+        'SSSSSFFN',
+        '..P...P.'
       ]
     ]
   }

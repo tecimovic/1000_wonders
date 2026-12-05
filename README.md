@@ -26,8 +26,10 @@ Vue 3 apps:
   the current service alerts in a collapsible tree. It's password-protected.
 - **[/billy/](http://platycore.com/billy/)**: *Dead Set Billy*, a retro
   8-bit-style platformer starring a little capybara. Walk, jump from platform
-  to platform, grab the key, and get out through the locked door, without
-  touching the cactus or the parrot. It's one room for now, with more to come.
+  to platform, grab the key, and unlock the door to the next room, without
+  touching the cacti, the parrot, the bats or the hedgehog. Two rooms: get
+  the golden key in the bat belfry to escape for good. Doors work both ways,
+  so you can always go back.
   Tap left or right and Billy keeps walking on his own (down stops him);
   jump with ↑ or Space. On a phone there are on-screen buttons.
 - **[/tommix/](http://platycore.com/tommix/)**: *Tommix*, a psychedelic
@@ -61,7 +63,8 @@ needs a small adapter. Local copies of the API docs are in
 Working on the game? Start with
 [`billy/doc/billy-maintanence.md`](billy/doc/billy-maintanence.md): how the
 engine works, how to add a room, and how to test changes. Rooms are little
-ASCII maps in `billy/src/game/rooms.js`.
+ASCII maps in `billy/src/game/rooms.js`, next to the doors that connect
+them (each door joins two rooms, and may need a key).
 
 Working on Tommix? The songs are in `tommix/src/tommix.txt`, in a simple
 plain-text format. The words are kept exactly as originally written, typos

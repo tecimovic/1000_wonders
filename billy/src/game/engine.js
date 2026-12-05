@@ -2,9 +2,9 @@
 // refresh rate), drawing to a canvas at the room's native resolution. The
 // page scales the canvas up with crisp pixels.
 
-import { TILE, COLS, ROWS, parseRoom } from './room.js'
-import { ROOMS } from './rooms.js'
-import { createPlayer, updatePlayer, hitbox } from './player.js'
+import { TILE, COLS, ROWS, parseRoom, checkWorld } from './room.js'
+import { ROOMS, DOORS } from './rooms.js'
+import { createPlayer, createPlayerAtDoor, updatePlayer, hitbox } from './player.js'
 import { createMonsters, updateMonster, monsterHitbox, deathMessage } from './monsters.js'
 import { createObjects, objectHitbox, collectObject } from './objects.js'
 import {
@@ -23,21 +23,34 @@ const NO_INPUT = { walk: 0, jump: false }
 /**
  * Creates the game on `canvas`, reading the controls from `input` ({ walk,
  * jump }, see input.js). `onStatus` is called with { state, roomTitle,
- * roomDescription, inventory, deathMessage } whenever one of those changes.
+ * roomDescription, roomNumber, roomCount, inventory, deathMessage } whenever
+ * one of those changes. roomNumber counts from 1.
  * inventory is a list of object types (e.g. ['key'], see objects.js). deathMessage is the
  * message of the monster that killed Billy (null while he's alive). state is
  * one of:
  *   'playing'
  *   'dying'   touched a monster; the death animation is running
  *   'dead'    the animation is over (show "you died")
- *   'won'     Billy walked out through an open door: he's free
+ *   'won'     Billy walked through an open door whose other side is the
+ *             outside: he's free
+ *
+ * Walking through an open door loads the room on its other side, with the
+ * inventory he has, and he comes out of the same door there (see DOORS in
+ * rooms.js). Objects he picked up stay gone when he comes back to a room. restart() after a death replays the
+ * current room the way he entered it (same door, inventory and picked-up
+ * objects); after winning, it starts a new game.
  */
 export function createGame(canvas, input, { onStatus = () => {} } = {}) {
   canvas.width = WIDTH
   canvas.height = HEIGHT
   const ctx = canvas.getContext('2d')
 
-  let room, tiles, doorImages, monsterImage, player, monsters, objects, killer, state, frame, deathTick, inventory
+  let room, roomIndex, tiles, doorImages, monsterImage, player, monsters, objects, killer, state, frame, deathTick, inventory
+  // Objects picked up so far: room id → indices into that room's `objects`.
+  let taken
+  // How Billy entered the current room, to replay it after a death:
+  // { index, doorId, inventory, taken }.
+  let entry
   let rafId = null
   let lastTime = 0
   let pending = 0
@@ -47,49 +60,72 @@ export function createGame(canvas, input, { onStatus = () => {} } = {}) {
       state,
       roomTitle: room.title,
       roomDescription: room.description,
+      roomNumber: roomIndex + 1,
+      roomCount: ROOMS.length,
       inventory: [...inventory],
       deathMessage: killer ? deathMessage(killer) : null
     })
   }
 
-  function reset() {
-    room = parseRoom(ROOMS[0])
+  /**
+   * Loads room `index`, carrying `items`, with `pickedUp` (room id → object
+   * indices) already gone. Billy comes in through door `doorId` (just
+   * inside it), or at the room's start (S) if doorId is null.
+   */
+  function enterRoom(index, doorId, items, pickedUp) {
+    entry = { index, doorId, inventory: [...items], taken: structuredClone(pickedUp) }
+    roomIndex = index
+    inventory = [...items]
+    taken = structuredClone(pickedUp)
+    room = parseRoom(ROOMS[index], DOORS)
+    room.unlockDoors(inventory)
     tiles = tileSprites(room.colors)
     monsterImage = monsterSprites(room.colors)
     doorImages = doorSprites(room.colors)
-    player = createPlayer(room)
+    const door = doorId ? room.doors.find(d => d.id === doorId) : null
+    player = door ? createPlayerAtDoor(room, door) : createPlayer(room)
     monsters = createMonsters(room)
     objects = createObjects(room)
+    for (const i of taken[room.id] ?? []) objects[i].collected = true
     killer = null
     input.walk = 0
     state = 'playing'
     frame = 0
     deathTick = 0
-    inventory = []
     status()
+  }
+
+  function newGame() {
+    enterRoom(0, null, [], {})
+  }
+
+  function restart() {
+    if (state === 'won') newGame()
+    else enterRoom(entry.index, entry.doorId, entry.inventory, entry.taken)
   }
 
   // Touching an object picks it up.
   function collectObjects() {
     const box = hitbox(player)
-    for (const o of objects) {
-      if (o.collected) continue
+    objects.forEach((o, i) => {
+      if (o.collected) return
       const ob = objectHitbox(o)
       if (box.right > ob.left && box.left < ob.right && box.bottom > ob.top && box.top < ob.bottom) {
         collectObject(o, { room, inventory })
+        ;(taken[room.id] ??= []).push(i)
         status()
       }
-    }
+    })
   }
 
-  // Through an open door: his middle is inside the doorway.
-  function walkedOut() {
+  /** The open door Billy is walking through (his middle is inside it), or null. */
+  function doorWalkedThrough() {
     const box = hitbox(player)
     const middle = (box.left + box.right) / 2
-    return room.doors.some(d =>
+    return room.doors.find(d =>
       !d.locked &&
       middle >= d.col * TILE && middle < (d.col + 1) * TILE &&
-      box.bottom > d.topRow * TILE && box.top < (d.bottomRow + 1) * TILE)
+      box.bottom > d.topRow * TILE && box.top < (d.bottomRow + 1) * TILE) ?? null
   }
 
   /** The monster Billy touches, or null. */
@@ -117,7 +153,10 @@ export function createGame(canvas, input, { onStatus = () => {} } = {}) {
         return
       }
       collectObjects()
-      if (walkedOut()) {
+      const door = doorWalkedThrough()
+      if (door?.to) {
+        enterRoom(ROOMS.findIndex(r => r.id === door.to), door.id, inventory, taken)
+      } else if (door) {
         state = 'won'
         input.walk = 0
         status()
@@ -184,7 +223,8 @@ export function createGame(canvas, input, { onStatus = () => {} } = {}) {
     rafId = requestAnimationFrame(loop)
   }
 
-  reset()
+  checkWorld(ROOMS, DOORS)
+  newGame()
 
   return {
     start() {
@@ -197,6 +237,6 @@ export function createGame(canvas, input, { onStatus = () => {} } = {}) {
       if (rafId !== null) cancelAnimationFrame(rafId)
       rafId = null
     },
-    restart: reset
+    restart
   }
 }

@@ -5,7 +5,8 @@
 //   monsters: [{ type: 'parrot', col: 1, row: 3, dir: 1 }]
 //
 // (col, row) is the tile the monster starts in (its top-left corner), and
-// dir is the starting direction: 1 = right, -1 = left (optional, default 1). The type decides how
+// dir is the starting direction: 1 = right, -1 = left (for the bat: 1 = down,
+// -1 = up; optional, default 1). The type decides how
 // it moves, how big it is and where it hurts. No DOM here: the art is in
 // sprites.js (monsterSprite).
 
@@ -40,6 +41,56 @@ export const MONSTER_TYPES = {
       const rows = [Math.floor(m.y / TILE), Math.floor((m.y + type.height - 0.001) / TILE)]
       if (rows.some(row => room.isSolid(col, row))) {
         // Bounce: stop flush against the wall and turn around.
+        m.x = m.dir > 0 ? col * TILE - type.width : (col + 1) * TILE
+        m.dir = -m.dir
+      } else {
+        m.x = nextX
+      }
+    }
+  },
+
+  // Flies straight up and down in one column, and turns around when it hits
+  // something solid (the ceiling, the floor). Platforms don't stop it. Its
+  // `dir` is vertical: 1 = down, -1 = up.
+  bat: {
+    width: 8,
+    height: 8,
+    speed: 0.5,           // px per frame
+    deathMessage: 'Mind the bat.',
+    hitbox: { left: 1, right: 7, top: 1, bottom: 6 },
+    update(m, room) {
+      const type = MONSTER_TYPES.bat
+      const nextY = m.y + m.dir * type.speed
+      const edge = m.dir > 0 ? nextY + type.height - 0.001 : nextY
+      const row = Math.floor(edge / TILE)
+      const cols = [Math.floor(m.x / TILE), Math.floor((m.x + type.width - 0.001) / TILE)]
+      if (cols.some(col => room.isSolid(col, row))) {
+        m.y = m.dir > 0 ? row * TILE - type.height : (row + 1) * TILE
+        m.dir = -m.dir
+      } else {
+        m.y = nextY
+      }
+    }
+  },
+
+  // Waddles back and forth along whatever it stands on, and turns around at
+  // the edge, at walls and at doors (open or not). Put it on the tile right
+  // above a platform or the floor.
+  hedgehog: {
+    width: 8,
+    height: 8,
+    speed: 0.3,           // px per frame
+    deathMessage: 'Never hug a hedgehog.',
+    // Low and spiky: Billy can jump over it.
+    hitbox: { left: 1, right: 7, top: 3, bottom: 8 },
+    update(m, room) {
+      const type = MONSTER_TYPES.hedgehog
+      const nextX = m.x + m.dir * type.speed
+      const edge = m.dir > 0 ? nextX + type.width - 0.001 : nextX
+      const col = Math.floor(edge / TILE)
+      const row = Math.floor(m.y / TILE)
+      const blocked = room.isSolid(col, row) || room.doorAt(col, row) || !room.canStandOn(col, row + 1)
+      if (blocked) {
         m.x = m.dir > 0 ? col * TILE - type.width : (col + 1) * TILE
         m.dir = -m.dir
       } else {

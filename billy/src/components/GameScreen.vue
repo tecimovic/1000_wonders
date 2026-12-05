@@ -9,7 +9,7 @@ const stage = ref(null)
 const canvas = ref(null)
 const inventoryBar = ref(null)
 const scale = ref(3)
-const status = ref({ state: 'playing', roomTitle: '', roomDescription: '', inventory: [], deathMessage: null })
+const status = ref({ state: 'playing', roomTitle: '', roomDescription: '', roomNumber: 1, roomCount: 1, inventory: [], deathMessage: null })
 
 // The inventory always shows this many slots; items fill them from the left.
 const INVENTORY_SLOTS = 4
@@ -77,21 +77,21 @@ onUnmounted(() => {
         <canvas ref="canvas" class="canvas"></canvas>
         <div v-if="status.state === 'won'" class="overlay">
           <div class="overlay-title">Billy is free!</div>
-          <div class="overlay-text">He found the key and walked out the door. That's the whole game, for now.</div>
+          <div class="overlay-text">Two keys, two doors, one very brave capybara. He climbed out of the bat belfry into the daylight. The end!</div>
           <button type="button" class="again" @click="game.restart()">Play again</button>
           <div class="overlay-hint">or press Enter</div>
         </div>
         <div v-else-if="status.state === 'dead'" class="overlay overlay--dead">
           <div class="overlay-title">Billy has died.</div>
           <div class="overlay-text">Rest in peace. {{ status.deathMessage }}</div>
-          <button type="button" class="again" @click="game.restart()">Try again</button>
+          <button type="button" class="again" @click="game.restart()">Try this room again</button>
           <div class="overlay-hint">or press Enter</div>
         </div>
       </div>
     </div>
 
     <div class="status" :style="{ width: WIDTH * scale + 'px' }">
-      <div class="room-title">{{ status.roomTitle }}</div>
+      <div class="room-title">{{ status.roomTitle }} <span class="room-number">· room {{ status.roomNumber }} of {{ status.roomCount }}</span></div>
       <div class="room-description">{{ status.roomDescription }}</div>
     </div>
 
@@ -210,6 +210,11 @@ onUnmounted(() => {
 .room-title {
   color: #f2ecd8;
   font-weight: 700;
+}
+
+.room-number {
+  font-weight: 400;
+  opacity: 0.6;
 }
 
 .room-description {

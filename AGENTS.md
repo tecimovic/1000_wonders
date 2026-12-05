@@ -294,9 +294,14 @@ platycore.com also answers on plain `http://`, so `train/src/main.js` switches
 ### billy: the game engine
 
 "Dead Set Billy" is a retro platformer (our own art; Billy is a little
-capybara on two legs): walk, jump, collect the key into the inventory, leave
-through the door it unlocks, and avoid the deadly monsters (a cactus and a
-parrot for now). One room so far. The engine is plain JS in
+capybara on two legs): walk, jump, collect keys into the inventory, go
+through the doors they unlock, and avoid the deadly monsters (cacti, a
+parrot, bats and a hedgehog). Two rooms: the first room's key opens the door
+to "The bat belfry" (and back: doors work both ways), whose golden key opens
+the way out, the end of the game. Dying retries the current room. The world
+is rooms (ASCII maps, objects, monsters) and doors: each door links two
+rooms, one on each side, and is either unlocked or locked with one specific
+key (both in `billy/src/game/rooms.js`). The engine is plain JS in
 `billy/src/game/`, and Vue only wraps the canvas.
 
 **Before working on Billy, read `billy/doc/billy-maintanence.md`.** It covers
