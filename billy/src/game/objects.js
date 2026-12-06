@@ -1,6 +1,6 @@
 // Objects: things lying around a room that Billy picks up by touching them.
 // A picked-up object leaves the room and goes into his inventory (shown
-// above the room). A room lists its objects in rooms.js as
+// above the room). A room lists its objects in world.js as
 //
 //   objects: [{ type: 'key', col: 27, row: 3 }]
 //
@@ -17,7 +17,7 @@ export const OBJECT_TYPES = {
     height: 8,
     // Where it can be touched, relative to its top-left.
     hitbox: { left: 1, right: 7, top: 0, bottom: 8 },
-    // Opens the doors whose `key` is 'key' (DOORS in rooms.js). It isn't used up:
+    // Opens the doors whose `key` is 'key' (an area's doors in world.js). It isn't used up:
     // Billy carries it on, and it opens such doors in later rooms too.
     onCollect({ room, inventory }) {
       room.unlockDoors(inventory)
@@ -32,6 +32,15 @@ export const OBJECT_TYPES = {
     onCollect({ room, inventory }) {
       room.unlockDoors(inventory)
     }
+  },
+  // A key of sorts: the giant parrot door (`key: 'flower', gift: true`)
+  // opens when Billy gives it the flower, and keeps it (it leaves the
+  // inventory). Picking it up does nothing by itself.
+  flower: {
+    name: 'Flower',
+    width: 8,
+    height: 8,
+    hitbox: { left: 1, right: 7, top: 0, bottom: 8 }
   }
 }
 

@@ -1,6 +1,6 @@
 // Monsters: everything in a room that kills Billy on touch, moving or not.
 // Touching one kills him, and the "Billy has died" screen shows that type's
-// deathMessage. A room lists its monsters in rooms.js as
+// deathMessage. A room lists its monsters in world.js as
 //
 //   monsters: [{ type: 'parrot', col: 1, row: 3, dir: 1 }]
 //
@@ -73,18 +73,19 @@ export const MONSTER_TYPES = {
     }
   },
 
-  // Waddles back and forth along whatever it stands on, and turns around at
+  // Scuttles back and forth along whatever it stands on, and turns around at
   // the edge, at walls and at doors (open or not). Put it on the tile right
-  // above a platform or the floor.
-  hedgehog: {
+  // above a platform or the floor. (It used to be a hedgehog, until someone
+  // noticed this is the Amazon rainforest.)
+  scorpion: {
     width: 8,
     height: 8,
     speed: 0.3,           // px per frame
-    deathMessage: 'Never hug a hedgehog.',
-    // Low and spiky: Billy can jump over it.
+    deathMessage: 'Scorpions don\'t do hugs.',
+    // Low (its curled tail doesn't count): Billy can jump over it.
     hitbox: { left: 1, right: 7, top: 3, bottom: 8 },
     update(m, room) {
-      const type = MONSTER_TYPES.hedgehog
+      const type = MONSTER_TYPES.scorpion
       const nextX = m.x + m.dir * type.speed
       const edge = m.dir > 0 ? nextX + type.width - 0.001 : nextX
       const col = Math.floor(edge / TILE)

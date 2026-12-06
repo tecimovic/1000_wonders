@@ -7,7 +7,7 @@ import GameScreen from './components/GameScreen.vue'
     <header class="top">
       <a href="/" class="all-apps-link">← All apps</a>
       <h1 class="title">Dead Set Billy</h1>
-      <span class="help">← → walk · ↓ stop · ↑ or Space jump</span>
+      <span class="help">← → walk · ↓ stop · ↑ or Space jump (in tunnels: flap)</span>
     </header>
     <GameScreen />
   </div>

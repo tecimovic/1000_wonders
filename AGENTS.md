@@ -81,9 +81,11 @@ billy/              "Dead Set Billy": a retro platformer on a canvas. → /billy
   index.html, vite.config.js, favicon.svg
   doc/billy-maintanence.md   READ FIRST for Billy work: engine, rooms, testing.
   src/              App.vue, components/GameScreen.vue (inventory, canvas,
-                    overlays, touch buttons), game/ (the engine, plain JS:
-                    engine.js, player.js, room.js, rooms.js, objects.js,
-                    monsters.js, ropes.js, sprites.js, input.js).
+                    overlays, touch buttons), preferences.js (all user
+                    preferences: one JSON object in localStorage),
+                    game/ (the engine, plain JS:
+                    engine.js, player.js, room.js, world.js, tunnel.js,
+                    objects.js, monsters.js, ropes.js, sprites.js, input.js).
 tommix/             "Tommix": a psychedelic songbook for the Tommix filk (a
   index.html,       1990s Linux parody of The Who's Tommy, originally posted at
   vite.config.js,   https://platycore.org/?p=396), over a self-playing pinball
@@ -295,17 +297,32 @@ platycore.com also answers on plain `http://`, so `train/src/main.js` switches
 
 "Dead Set Billy" is a retro platformer (our own art; Billy is a little
 capybara on two legs): walk, jump, collect keys into the inventory, go
-through the doors they unlock, and avoid the deadly monsters (cacti, a
-parrots, bats, a hedgehog, and water). Three rooms: the first room's key opens the door
-to "The bat belfry" (and back: doors work both ways), whose golden key opens
-the door to "Over the river and far away...", where Billy swings across a
-river on a rope (a reusable mechanic: jump on, hang on, jump off) past a
-parrot, and walks out through an invisible door (a gap in the wall), the end
-of the game. Dying retries the current room. The world
-is rooms (ASCII maps, objects, monsters, ropes) and doors: each door links two
-rooms, one on each side, and is either unlocked or locked with one specific
-key, or invisible (never locked, not drawn) (both in `billy/src/game/rooms.js`). The engine is plain JS in
-`billy/src/game/`, and Vue only wraps the canvas.
+through the doors they unlock, and avoid the deadly monsters (cacti,
+parrots, bats, scorpions, and water; it's the Amazon rainforest). The world is **areas** of rooms,
+linked by **tunnels**. The "Wake up area" has three rooms: the first room's
+key opens the door to "The bat belfry" (and back: doors work both ways),
+whose golden key opens the door to "Over the river and far away...", where
+Billy swings across a river on a rope (a reusable mechanic: jump on, hang
+on, jump off) past a parrot, and walks into a tunnel. Going through a
+tunnel is a flappy-style flight: a condor carries Billy in its talons, the
+tunnel scrolls past (right to left, or left to right when flying it
+back the other way, with the pillars in reverse order), and each press of
+jump makes the condor flap up through the gaps between spiders dangling
+from the leaf canopy and Venus flytraps rising from the swamp.
+It comes out in the "End area": "The parrot's garden", where Billy picks
+a flower past a scorpion and gives it to a door that is a giant parrot,
+which lets him out: the end of the game. Dying retries the current room or
+tunnel, and the browser remembers that: progress is saved in localStorage
+every time Billy dies, and the next visit offers "Continue" (Enter) or
+"Start from beginning" (with an "Are you sure?" first; so does "Start
+over"). The first time Billy enters each room or tunnel, a popup
+explains the controls ("Dismiss" hides it for the rest of the browser
+session, "Dismiss, don't show again" for good). Every user preference lives in one JSON object
+(`billy/src/preferences.js`). Rooms are ASCII maps with objects, monsters and ropes; each door
+links two rooms of one area and is unlocked, locked with one specific key
+(or wants that key *given* to it, like the parrot), or invisible; each
+tunnel links two areas (all in `billy/src/game/world.js`). The engine is
+plain JS in `billy/src/game/`, and Vue only wraps the canvas.
 
 **Before working on Billy, read `billy/doc/billy-maintanence.md`.** It covers
 how the engine works, how to add a room, and how to verify changes, so you

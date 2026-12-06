@@ -212,6 +212,313 @@ export function doorSprites(colors) {
   }
 }
 
+// The giant parrot door (look: 'parrot'): a blue-fronted amazon three
+// tiles wide and four tall, facing left, sitting in front of the way out.
+// Locked, it stands on the floor over the door; given the flower, it hops
+// up and sits above the doorway with the flower in its beak (engine.js
+// places it). 24×32.
+const GIANT_PARROT = [
+  '........FFFFF...........',
+  '......FFFFFFFF..........',
+  '.....FFFFFFFFRR.........',
+  '....YYFFFFFRRRRR........',
+  '...YYYWKKYRRRRRRR.......',
+  '...YYYWKKYRRRRRRR.......',
+  '.BBYYYYYYYRRRRRRRR......',
+  'BBBBYYYYYRRRRRRRRR......',
+  'BBbBBYYYRRRRRRRRRR......',
+  'BbbBBRRRRRRRRRRRRRR.....',
+  '.bbBRRRRRRRRRRRRRRR.....',
+  '..bBRRRRRRRRRRRRRRRR....',
+  '....RRRRRRRRGGGGGRRR....',
+  '....RRRRRRRGGGGGGGRR....',
+  '...RRRRRRRGGgGGgGGGR....',
+  '...RRRRRRRGGGGGGGGGG....',
+  '...RRRRRRRGgGGrrGgGG....',
+  '...RRRRRRRGGGGrrGGGG....',
+  '...RRRRRRRGGgGGGGgGG....',
+  '....RRRRRRGGGGGGGGGG....',
+  '....RRRRRRGgGGgGGgGGG...',
+  '....RRRRRRGGGGGGGGGGG...',
+  '.....RRRRRRGGgGGgGGGG...',
+  '.....RRRRRRGGGGGGGGGGT..',
+  '......RRRRRRGGGGGGGGTTT.',
+  '......RRRRRRRGGGGGGTTTT.',
+  '.......RRRRRRR.GGGTTTTT.',
+  '........RRRRR....TTTTTT.',
+  '........PP.PP.....TTTTT.',
+  '.......PPP.PPP.....TTTT.',
+  '......PPPP.PPPP.....TTT.',
+  '......P..P.P..P......TT.'
+]
+
+// The flower in its beak (drawn over the beak once it's been given).
+const BEAK_FLOWER = { x: 0, y: 10, rows: ['.G..', 'PPP.', 'PYP.', 'PPP.'] }
+
+const GIANT_PARROT_PALETTE = {
+  R: '#4cc35a', G: '#1f7f36', g: '#145a26', F: '#3a7bf0', Y: '#f5d020', B: '#5a5a62', b: '#2a2a30',
+  K: '#1a1030', W: '#fff4c2', T: '#9bd34f', r: '#e0303a', P: '#8a8a92'
+}
+
+let giantParrotCache = null
+
+/** The giant parrot door: { plain, blink, withFlower, withFlowerBlink }, canvases 24×32. */
+export function giantParrotSprites() {
+  if (giantParrotCache) return giantParrotCache
+  const blink = GIANT_PARROT.map((row, y) => (y === 4 || y === 5 ? row.replace(/[WK]/g, 'Y') : row))
+  const addFlower = rows => rows.map((row, y) => {
+    const fy = y - BEAK_FLOWER.y
+    if (fy < 0 || fy >= BEAK_FLOWER.rows.length) return row
+    const chars = [...row]
+    ;[...BEAK_FLOWER.rows[fy]].forEach((ch, i) => { if (ch !== '.') chars[BEAK_FLOWER.x + i] = ch === 'P' ? 'p' : ch === 'Y' ? 'y' : 'f' })
+    return chars.join('')
+  })
+  const palette = { ...GIANT_PARROT_PALETTE, p: '#ff5fa2', y: '#ffe14d', f: '#3f9a3a' }
+  giantParrotCache = {
+    plain: makeSprite(GIANT_PARROT, palette),
+    blink: makeSprite(blink, palette),
+    withFlower: makeSprite(addFlower(GIANT_PARROT), palette),
+    withFlowerBlink: makeSprite(addFlower(blink), palette)
+  }
+  return giantParrotCache
+}
+
+// A tunnel's mouth (T): a stone arch around a black hole, 8×16.
+const TUNNEL_MOUTH = [
+  '..SSSS..',
+  '.SsKKsS.',
+  'SsKKKKsS',
+  'SKKKKKKS',
+  'SKKKKKKS',
+  'SKKKKKKS',
+  'SKKKKKKS',
+  'SKKKKKKS',
+  'SKKKKKKS',
+  'SKKKKKKS',
+  'SKKKKKKS',
+  'SKKKKKKS',
+  'SKKKKKKS',
+  'SKKKKKKS',
+  'SKKKKKKS',
+  'SsKKKKsS'
+]
+
+let tunnelMouthCache = null
+
+/** The tunnel mouth sprite, 8×16. */
+export function tunnelMouthSprite() {
+  tunnelMouthCache ??= makeSprite(TUNNEL_MOUTH, { S: '#9a92a8', s: '#5e5872', K: '#05030c' })
+  return tunnelMouthCache
+}
+
+// The condor that carries Billy through tunnels (tunnel.js): an Andean
+// condor, flying right, 24×12: black, white wing patches and ruff, a bald
+// red head, ivory beak, gray talons at the bottom (they grip Billy's head:
+// see CONDOR_OFFSET in tunnel.js). Three wing poses for a flap.
+const CONDOR_ART = {
+  glide: [
+      '........................',
+      '........................',
+      '........................',
+      '.......KKKKKKKK.........',
+      'K.K.KKKKKWWWWWWKK.RRR...',
+      '.KKKKKKKWWWWWWWWKWWRRRR.',
+      '..KKKKKKKKKKKKKKKWWReRBB',
+      'kk..KKKKKKKKKKKKKKWRRRB.',
+      'kkk...KKKKKKKKKKKK.rr...',
+      '.kk.....KKKKKKKK........',
+      '.........TT..TT.........',
+      '........T.T.T.T.........'
+    ],
+  up: [
+      '.......K.K.K............',
+      '.......KKKKKK...........',
+      '........KKKKKK..........',
+      '.........WWWWKK.........',
+      '..........WWWWKK..RRR...',
+      '...KKKKKKKKWWWKKKWWRRRR.',
+      'kk..KKKKKKKKKKKKKWWReRBB',
+      'kkk..KKKKKKKKKKKKKWRRRB.',
+      '.kk....KKKKKKKKKKK.rr...',
+      '.........KKKKKKK........',
+      '.........TT..TT.........',
+      '........T.T.T.T.........'
+    ],
+  down: [
+      '........................',
+      '........................',
+      '........................',
+      '........................',
+      '..................RRR...',
+      '...KKKKKKKKKKKKKKWWRRRR.',
+      'kk..KKKKKKKKKKKKKWWReRBB',
+      'kkk..KKKKWWWWKKKKKWRRRB.',
+      '.kk..KKKWWWWWKKKKK.rr...',
+      '....KKKKKWWW...KK.......',
+      '...KKKK..KTT..TT........',
+      '..K.K.K..T.T.T.T........'
+    ]
+}
+
+// K black, k tail, W white, R head, r wattle, e eye, B beak, T talons.
+const CONDOR_PALETTE = { K: '#1c1a24', k: '#3a3644', W: '#f2efe6', R: '#b0605a', r: '#7a3a3a', e: '#1a1030', B: '#e8d8a8', T: '#8a8a92' }
+
+let condorCache = null
+
+/** The condor sprite (24×12) in wing pose `pose`: 'glide', 'up' or 'down'. */
+export function condorSprite(pose) {
+  condorCache ??= Object.fromEntries(Object.entries(CONDOR_ART).map(([name, rows]) => [name, makeSprite(rows, CONDOR_PALETTE)]))
+  return condorCache[pose]
+}
+
+// Billy being carried: arms limp at his sides, legs dangling.
+const BILLY_CARRIED = [...BILLY_TOP, ...BILLY_HANG.slice(12)]
+
+let carriedCache = null
+
+/** Billy dangling from the condor's talons, facing right, 8×16. */
+export function carriedBillySprite() {
+  carriedCache ??= makeSprite(BILLY_CARRIED, BILLY_PALETTE)
+  return carriedCache
+}
+
+// The jungle in tunnels (tunnel.js, drawn in engine.js): a canopy of leaves
+// above, a swamp below, spiders dangling on threads and giant Venus
+// flytraps with big thorns, and things lurking: scorpions in the canopy,
+// crocodiles and anacondas in the swamp. Two frames where something moves.
+const JUNGLE_ART = {
+  canopy: [[
+      'lLLlHLLl',
+      'LLHLLlLL',
+      'lLLLLLHL',
+      'LlLHLLLl',
+      'LLlLLlLL',
+      '.LL.lLL.',
+      '..l..L..',
+      '.....l..'
+    ], [
+      'LLlLLHLL',
+      'lHLLlLLl',
+      'LLLlLLLL',
+      'LlLLHLlL',
+      'lLL.LLLl',
+      '.lL..LL.',
+      '..L...l.',
+      '..l.....'
+    ]],
+  swamp: [[
+      'm..mm...',
+      'MmMMMMmM',
+      'MMMMbMMM',
+      'MdMMMMMM',
+      'MMMMMMdM',
+      'MMbMMMMM',
+      'MMMMdMMM',
+      'dMMMMMMd'
+    ]],
+  // 16×10, head down; its thread (t) on top.
+  spider: [[
+      '.......tt.......',
+      '..x....BB....x..',
+      '.x.x..BBBB..x.x.',
+      'x...xBBBBBBx...x',
+      '....xBRRRRBx....',
+      '..xxBBBRRBBBxx..',
+      '.x..xBBBBBBx..x.',
+      'x....BEBBEB....x',
+      '......BBBB......',
+      '.......BB.......'
+    ], [
+      '.......tt.......',
+      'x......BB......x',
+      '.x..x.BBBB.x..x.',
+      '..xx.BBBBBB.xx..',
+      '....xBRRRRBx....',
+      '.xxxBBBRRBBBxxx.',
+      'x...xBBBBBBx...x',
+      '.....BEBBEB.....',
+      '......BBBB......',
+      '.......BB.......'
+    ]],
+  // 16×12: the head, jaws open upwards, thorns (T) on the rims. The stem is
+  // drawn in engine.js.
+  flytrap: [[
+      'T..T........T..T',
+      'GT.GT......TG.TG',
+      'GGGGGT....TGGGGG',
+      'gGPpPGT..TGPpPGg',
+      '.gGPPpPGGPpPPGg.',
+      '..gGPPPPPPPPGg..',
+      '...gGGPPpPGGg...',
+      '....gGGGGGGg....',
+      '......gGGg......',
+      '.......gg.......',
+      '.....gGGGGg.....',
+      '......gGGg......'
+    ], [
+      '................',
+      'T..T........T..T',
+      'GT.GT......TG.TG',
+      'gGGGGT....TGGGGg',
+      '.gGPpPGTTGPpPGg.',
+      '..gGPPpPPpPPGg..',
+      '...gGGPPPPGGg...',
+      '....gGGGGGGg....',
+      '......gGGg......',
+      '.......gg.......',
+      '.....gGGGGg.....',
+      '......gGGg......'
+    ]],
+  // Lurking, facing left.
+  scorpion: [[
+      '......SSS...',
+      '.....S...S..',
+      '....Y....S..',
+      '.........S..',
+      'CC..PPPPPP..',
+      '.CPPPPPPPPP.',
+      'C.x.x.x.x...'
+    ]],
+  crocodile: [[
+      '...............kk.......',
+      '..k.k.k.k.k...keek......',
+      '.kckckckckckckccccccccck',
+      'cccccccccccccccccccccccc'
+    ]],
+  anaconda: [[
+      '..aaa........aaa.....aa.',
+      '..aAAa......aAAa...aAeaa',
+      '.aAyAAa....aAyAAa..aAAAa',
+      'aAAAAyAa..aAyAAAAa.aAAAa',
+      'aaaaaaaaa.aaaaaaaa.aaaaa'
+    ]]
+}
+
+const JUNGLE_PALETTE = {
+  L: '#3f9a3a', l: '#1f5a26', H: '#7ad05a',                         // leaves
+  S: '#8a4ad0', P: '#6a2aa0', C: '#b06ae8', Y: '#d8ff3a',          // scorpion
+  t: '#d8d8e0', B: '#2a1a2e', R: '#e0303a', E: '#ff3b3b', x: '#6a5a7a',   // spider
+  T: '#f2efe6', G: '#4caf3a', g: '#245a1e', p: '#ff8ab0',           // flytrap
+  M: '#3a5a2a', m: '#7a9a4a', d: '#203a18', b: '#9ab86a',          // swamp
+  k: '#2a4a20', c: '#5a7a2a', e: '#e8d040',                         // crocodile
+  a: '#3a4a14', A: '#8a9a2a', y: '#2a2a10'                          // anaconda
+}
+
+// The flytrap's insides are pinker than the scorpion's purple P.
+const FLYTRAP_PALETTE = { ...JUNGLE_PALETTE, P: '#ff5f8a' }
+
+// The flytrap's stem and its little leaves, and the spider's thread.
+export const JUNGLE_COLORS = { stem: '#2f8a2a', stemDark: '#1a5a1a', leaf: '#4caf3a', thread: '#d8d8e0' }
+
+let jungleCache = null
+
+/** The jungle sprites: { canopy: [canvas], swamp: [...], spider: [...], ... }. */
+export function jungleSprites() {
+  jungleCache ??= Object.fromEntries(Object.entries(JUNGLE_ART).map(([name, frames]) =>
+    [name, frames.map(rows => makeSprite(rows, name === 'flytrap' ? FLYTRAP_PALETTE : JUNGLE_PALETTE))]))
+  return jungleCache
+}
+
 // Objects (see objects.js): animation frames, each { rows, palette }. The
 // first frame is also the object's icon in the inventory.
 const KEY_ROWS = [
@@ -236,6 +543,18 @@ const GOLDEN_KEY_ROWS = [
   '..GG....'
 ]
 
+// A pink flower with a yellow heart, on a stem with a leaf.
+const FLOWER_ROWS = [
+  '..PPP...',
+  '.PPYPP..',
+  '.PYYYP..',
+  '.PPYPP..',
+  '..PPP...',
+  '...G.L..',
+  '..LG.L..',
+  '...GG...'
+]
+
 const OBJECT_ART = {
   // The key cycles through these colors, so it's easy to spot.
   key: {
@@ -250,6 +569,11 @@ const OBJECT_ART = {
       rows: GOLDEN_KEY_ROWS.map((row, y) => (y === glintRow ? row.replace(/G/g, 'W') : row)),
       palette: { G: '#f5c518', g: '#a87a08', W: '#fffbe0', R: '#e0303a' }
     }))
+  },
+  // The flower's petals shimmer between two pinks.
+  flower: {
+    framesEvery: 20,
+    frames: ['#ff5fa2', '#ff8cc6'].map(petal => ({ rows: FLOWER_ROWS, palette: { P: petal, Y: '#ffe14d', G: '#3f9a3a', L: '#6ad05a' } }))
   }
 }
 
@@ -349,32 +673,33 @@ const MONSTER_ART = {
       ]
     ]
   },
-  // A hedgehog, facing right: spiky back, pink face, black nose. Its feet
-  // shuffle.
-  hedgehog: {
+  // A scorpion (the same purple brute that lurks in the tunnel canopy),
+  // facing right: pincers in front, tail curled over its back, a glowing
+  // stinger. Its legs shuffle.
+  scorpion: {
     framesEvery: 10,
-    // S spines, s spine tips, F face, N nose, K eye, P paws.
-    palette: { S: '#6b4a2e', s: '#d8c3a0', F: '#f0b8a0', N: '#1a1030', K: '#1a1030', P: '#8a5a3a' },
+    // S tail, Y stinger, P body, C pincers, E eye, x legs.
+    palette: { S: '#8a4ad0', Y: '#d8ff3a', P: '#6a2aa0', C: '#b06ae8', E: '#ff3b3b', x: '#4a2a70' },
     frames: [
       [
-        '........',
-        '........',
-        '..s.s...',
-        '.sSsSs..',
-        'sSSSSSFF',
-        'SSSSSFKF',
-        'SSSSSFFN',
-        '.P...P..'
+        '..SS....',
+        '.S..S...',
+        '.S..Y...',
+        '.S......',
+        '.SPPPP.C',
+        'PPPPPECC',
+        '.PPPPP.C',
+        'x.x.x.x.'
       ],
       [
-        '........',
-        '........',
-        '...s.s..',
-        '.sSsSs..',
-        'sSSSSSFF',
-        'SSSSSFKF',
-        'SSSSSFFN',
-        '..P...P.'
+        '..SS....',
+        '.S..S...',
+        '.S...Y..',
+        '.S......',
+        '.SPPPP.C',
+        'PPPPPECC',
+        '.PPPPP.C',
+        '.x.x.x.x'
       ]
     ]
   }

@@ -1,6 +1,6 @@
 // Swinging ropes: Billy jumps onto one, hangs on (he sticks where he
 // grabbed it), and jumps off again with a fresh press of jump. A room lists
-// its ropes in rooms.js as
+// its ropes in world.js as
 //
 //   ropes: [{ col: 15, row: 2, length: 64, swing: 45, period: 180, phase: 0 }]
 //

@@ -27,12 +27,18 @@ Vue 3 apps:
 - **[/billy/](http://platycore.com/billy/)**: *Dead Set Billy*, a retro
   8-bit-style platformer starring a little capybara. Walk, jump from platform
   to platform, grab the key, and unlock the door to the next room, without
-  touching the cacti, the parrots, the bats or the hedgehog. Three rooms:
-  get the golden key in the bat belfry, then swing across the river on a
-  rope (and mind the parrot: capybaras swim, Billy doesn't) to escape for
-  good. Doors work both ways, so you can always go back.
+  touching the cacti, the parrots, the bats or the scorpions. Get the golden
+  key in the bat belfry, swing across the river on a rope (and mind the
+  parrot: capybaras swim, Billy doesn't), then hitch a ride with a condor and flap your way through a jungle
+  tunnel of dangling spiders and snapping Venus flytraps to the parrot's garden. There, pick a flower
+  and give it to the giant parrot guarding the way out. Doors work both
+  ways, so you can always go back.
   Tap left or right and Billy keeps walking on his own (down stops him);
-  jump with ↑ or Space (on a rope, jump again to let go). On a phone there are on-screen buttons.
+  jump with ↑ or Space (on a rope, jump again to let go; in a tunnel, each
+  press is a flap). On a phone there are on-screen buttons. The game
+  remembers where you last died: come back later and pick "Continue", or
+  start from the beginning. New to it? The first time you enter a room
+  or a tunnel, a little popup shows the keys (dismiss it for now, or for good).
 - **[/tommix/](http://platycore.com/tommix/)**: *Tommix*, a psychedelic
   songbook for a late-1990s filk that turned The Who's *Tommy* into a rock
   opera about Linux, kernels and core dumps. All 23 songs, word for word, over
@@ -64,8 +70,9 @@ needs a small adapter. Local copies of the API docs are in
 Working on the game? Start with
 [`billy/doc/billy-maintanence.md`](billy/doc/billy-maintanence.md): how the
 engine works, how to add a room, and how to test changes. Rooms are little
-ASCII maps in `billy/src/game/rooms.js`, next to the doors that connect
-them (each door joins two rooms, and may need a key).
+ASCII maps in `billy/src/game/world.js`, grouped into areas, next to the
+doors that connect them (each door joins two rooms, and may need a key) and
+the tunnels that connect the areas.
 
 Working on Tommix? The songs are in `tommix/src/tommix.txt`, in a simple
 plain-text format. The words are kept exactly as originally written, typos
