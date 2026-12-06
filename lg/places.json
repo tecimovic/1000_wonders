@@ -51,6 +51,14 @@
     ],
     "nether": [
         {
+            "name": "Oliphus portal",
+            "x": 2398,
+            "y": 57,
+            "z": 654,
+            "type": "portal",
+            "features": []
+        },
+        {
             "name": "Morogwin portal",
             "x": 2061,
             "y": 88,
@@ -2546,6 +2554,22 @@
             "y": 84,
             "z": 5503,
             "type": "tent",
+            "features": []
+        },
+        {
+            "name": "Oliphus Portal",
+            "x": 19253,
+            "y": 63,
+            "z": 5149,
+            "type": "portal",
+            "features": []
+        },
+        {
+            "name": "Arcvinix Escalante Research Base",
+            "x": 18914,
+            "y": 150,
+            "z": 4608,
+            "type": "house",
             "features": []
         },
         {
