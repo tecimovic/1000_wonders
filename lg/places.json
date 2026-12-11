@@ -2573,11 +2573,27 @@
             "features": []
         },
         {
+            "name": "Aspirantix",
+            "x": 19441,
+            "y": 100,
+            "z": 5305,
+            "type": "house",
+            "features": []
+        },
+        {
             "name": "Viribus",
             "x": 8186,
             "y": 69,
             "z": 231,
             "type": "village",
+            "features": []
+        },
+        {
+            "name": "Far East Rock",
+            "x": 20675,
+            "y": 63,
+            "z": 5212,
+            "type": "house",
             "features": []
         },
         {
