@@ -2573,6 +2573,14 @@
             "features": []
         },
         {
+            "name": "Painted Tower of Aspirantix",
+            "x": 19645,
+            "y": 82,
+            "z": 5216,
+            "type": "house",
+            "features": []
+        },
+        {
             "name": "Aspirantix",
             "x": 19441,
             "y": 100,
