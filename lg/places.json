@@ -51,6 +51,14 @@
     ],
     "nether": [
         {
+            "name": "Elquinnigaard portal",
+            "x": 2165,
+            "y": 63,
+            "z": 804,
+            "type": "portal",
+            "features": []
+        },
+        {
             "name": "Oliphus portal",
             "x": 2398,
             "y": 57,
@@ -2593,6 +2601,30 @@
             "x": 8186,
             "y": 69,
             "z": 231,
+            "type": "village",
+            "features": []
+        },
+        {
+            "name": "Elquinnigaard",
+            "x": 17310,
+            "y": 63,
+            "z": 6452,
+            "type": "house",
+            "features": ["portal"]
+        },
+        {
+            "name": "Pyramid House",
+            "x": 19157,
+            "y": 68,
+            "z": 6431,
+            "type": "house",
+            "features": ["pyramid"]
+        },
+        {
+            "name": "Styxia",
+            "x": 18208,
+            "y": 63,
+            "z": 6598,
             "type": "village",
             "features": []
         },
