@@ -2629,6 +2629,22 @@
             "features": []
         },
         {
+            "name": "Raiden-sama",
+            "x": 20119,
+            "y": 79,
+            "z": 6748,
+            "type": "village",
+            "features": []
+        },
+        {
+            "name": "Dinky Granite Hole",
+            "x": 19389,
+            "y": 51,
+            "z": 6365,
+            "type": "house",
+            "features": []
+        },
+        {
             "name": "Far East Rock",
             "x": 20675,
             "y": 63,
