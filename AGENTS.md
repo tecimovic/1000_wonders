@@ -29,6 +29,7 @@ public/             Static files for the landing page only, served at "/":
   tram.svg          Menu icon for train.
   billy.svg         Menu icon for billy (same as billy/favicon.svg).
   tommix.svg        Menu icon for tommix (same as tommix/favicon.svg).
+  sw.svg            Menu icon for sw (same as sw/favicon.svg).
   favicon.ico
 vite.config.js      Root config: builds the landing page, and is the config for
                     `npm run dev` (which serves the landing page AND every app).
@@ -96,6 +97,21 @@ tommix/             "Tommix": a psychedelic songbook for the Tommix filk (a
     pinball.js        The canvas pinball engine (plain JS, no Vue).
     App.vue           Everything else: background, score display, songs.
     components/PinballLayer.vue   Wraps pinball.js; keyboard controls.
+sw/                 "Zigbee Wars": an online two-player game on Firebase. → /sw/
+  index.html,       See "sw: Zigbee Wars" below.
+  vite.config.js,
+  favicon.svg
+  database.rules.json   Firebase Realtime Database rules (paste into console).
+  src/
+    App.vue           Menu: your name, New public/private game, lobby.
+    playerName.js     The player-name cookie.
+    components/GameView.vue   One game: waiting, the 16 channels, result.
+    game.js           Game logic and data layout (on the db interface below).
+    firebaseConfig.js The Firebase web config (public, not a secret).
+    net/              connect.js picks firebaseDb.js, or localDb.js (a fake:
+                      the data lives in a SharedWorker, localWorker.js, so
+                      two tabs play each other) while firebaseConfig.js is
+                      empty.
 doc/mbta/           Local copy of the MBTA V3 API and GTFS docs (development
                     reference, not part of the website). Start at README.md.
 doc/bkk/            Local copy of BKK's FUTÁR API docs. Start at README.md.
@@ -354,6 +370,77 @@ and turns the psychedelia up; "Calm down" pauses all motion (also the
 default with `prefers-reduced-motion`). The song on screen is highlighted in
 the track list and kept in the URL hash (`#kernel-wizard`).
 
+### sw: Zigbee Wars
+
+A multiplayer game, from 2 up to **32 players** ("nodes") per ether. In the UI a
+game is called an **ether**: each one is a separate universe whose missiles
+never reach other ethers ("New public ether", "Leave ether", ...). The code
+and the database still say "game". On the menu, a
+player can type their name (up to 24 characters). It's stored in the
+`swPlayerName` cookie (`Path=/sw/`, one year; `sw/src/playerName.js`).
+Without one they're "Player N" for the visit, the smallest N not used by
+anyone online (`online/<uid>` in the database).
+
+"New public ether" lists the ether in the lobby on the menu under a name the
+player can type (up to 40 characters); without one it's "Ether N", the
+smallest N not used in the lobby right now (`defaultRoomName` in
+`game.js`). The lobby shows the host, the number of nodes and whether the
+battle is on. "New private ether" gives a link (`/sw/?ether=<id>`; old `?game=` links still work) to send to
+anyone. The battle in an ether starts when the second player joins, and more can join
+mid-battle (the ether shows an invite link) until it has 32 players
+(`MAX_PLAYERS` in `game.js`, the one place to change the cap). The 33rd gets "Maximum ether congestion reached, no more nodes can join the
+network." Leaving an ether frees the slot.
+
+Each player has a rocket-ship on one of 16 channels, 11 to 26 (Zigbee's
+2.4 GHz channels), starting on a random one. The controls are Left, Right
+and Fire (buttons, or ← → and Space). There are **no turns**: everybody
+moves and fires at any time. A missile is fired on the shooter's *own*
+current channel and goes to **all other players**, on that channel. Each
+ship has a **magazine of 5 missiles** (`MAG_SIZE`) that can be fired as fast
+as you like; it refills one missile per second (`REFILL_MS`), and when it's
+empty you wait. The magazine is shown under the channels and counted in the
+shooter's own browser. An incoming missile flies unseen for 1 s
+(`HIDDEN_MS`), then shows up for 0.5 s (`WARNING_MS`) before it strikes: the
+target can move out of the way. A ship on that channel when it strikes is
+blown up; its player is out and watches the rest. The **last node
+standing wins**; so does the last one left when everyone else leaves, or
+when every other living player has been offline for 10 s (`ABANDON_MS`).
+The game shows all players (alive, offline, blown up) and a casualty feed.
+
+Look: themed on the Zigbee wireless protocol: Zigbee red (`--red` in
+`App.vue`), a faint mesh-network background, channels labeled with their
+2.4 GHz frequency (2405 + 5 × (ch − 11) MHz), a red-and-white "Z" rocket.
+Amber is kept for incoming-missile warnings, green for victory. The icon is
+our own Z-with-radio-waves, *not* the official Zigbee logo (that's a
+trademark of the Connectivity Standards Alliance).
+
+Backend: **Firebase Realtime Database** with anonymous auth (no login; every
+browser gets a stable uid). The data layout is documented at the top of
+`sw/src/game.js`. Missiles in flight live under `missiles/<game>` (apart
+from the game, so heavy fire doesn't slow down the transactions for joining
+and dying); the shooter deletes each one after a few seconds. Each ship's
+channel is stored under `ships/<game>/<uid>`, readable only by its owner, so
+*every target's* own browser times each missile and reports its own death
+(`die`): nobody can peek at other ships. A player who joins mid-battle
+ignores missiles already in the air. The rules in `sw/database.rules.json`
+enforce the privacy of ships; they don't enforce the magazine or the game
+logic, so a determined cheater with devtools could cheat. It's a hobby
+project.
+
+Note: Firebase's free (Spark) plan allows 100 simultaneous connections for
+the whole database (all ethers together), so three full 32-node ethers at
+once is about the limit before it needs the paid plan.
+
+In dev, `window.__swDb` is the database connection (for scripted tests:
+e.g. filling a game with fake players).
+
+The Firebase web config in `sw/src/firebaseConfig.js` is public by design
+(it's not a secret; the rules protect the data). While it's empty, the game
+runs in **local demo mode**: two tabs of the same browser play each other
+through a SharedWorker (in memory; not localStorage, whose writes from two
+tabs at once can overwrite each other). Note that with Firebase, two tabs of the same browser
+are the same player: test with a second browser or a private window.
+
 ### The app list: `public/apps.json`
 
 The landing page's menu comes from this file, an array with one entry per app:
@@ -381,7 +468,7 @@ The order in the file is the order on the page.
 |---|---|
 | `npm install` | Install dependencies (once). |
 | `npm run dev` | One dev server: landing page at `/`, apps at `/lg/`, `/train/`, ... |
-| `npm run dev:lg`, `npm run dev:train`, `npm run dev:billy`, `npm run dev:tommix` | Dev server for a single app. |
+| `npm run dev:lg`, `npm run dev:train`, `npm run dev:billy`, `npm run dev:tommix`, `npm run dev:sw` | Dev server for a single app. |
 | `npm run build` | Build the landing page and every app into `dist/`. |
 | `npm run preview` | Serve the built `dist/` locally, the way the server does. |
 | `./deploy` | Build, then FTP-upload `dist/` to platycore.com. Needs the `DG_FTP_USERNAME` and `DG_FTP_PASSWORD` environment variables. |

@@ -22,5 +22,11 @@
     "title": "Tommix",
     "subtitle": "A rock opera for kernel hackers",
     "uri": "/tommix/"
+  },
+  {
+    "icon": "/sw.svg",
+    "title": "Zigbee Wars",
+    "subtitle": "Up to 32 nodes, sixteen channels, one boom.",
+    "uri": "/sw/"
   }
 ]
