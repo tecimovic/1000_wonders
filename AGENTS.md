@@ -97,7 +97,7 @@ tommix/             "Tommix": a psychedelic songbook for the Tommix filk (a
     pinball.js        The canvas pinball engine (plain JS, no Vue).
     App.vue           Everything else: background, score display, songs.
     components/PinballLayer.vue   Wraps pinball.js; keyboard controls.
-sw/                 "Zigbee Wars": an online two-player game on Firebase. → /sw/
+sw/                 "Zigbee Wars 2.0": an online multiplayer game on Firebase. → /sw/
   index.html,       See "sw: Zigbee Wars" below.
   vite.config.js,
   favicon.svg
@@ -371,6 +371,13 @@ default with `prefers-reduced-motion`). The song on screen is highlighted in
 the track list and kept in the URL hash (`#kernel-wizard`).
 
 ### sw: Zigbee Wars
+
+Its full name is **"Zigbee Wars 2.0"**: it's a rerun of a game that ran,
+long ago, on an embedded platform. Show the "2.0" wherever the name appears
+(page title, menu heading, landing-page card, icon).
+Under the menu heading are three "Newsflash" quotes from fans of 1.0
+(`NEWSFLASHES` in `sw/src/App.vue`). They're the owner's words: keep them
+verbatim ("straffing" included).
 
 A multiplayer game, from 2 up to **32 players** ("nodes") per ether. In the UI a
 game is called an **ether**: each one is a separate universe whose missiles

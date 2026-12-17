@@ -8,12 +8,12 @@
     </header>
 
     <main v-if="connectError" class="panel">
-      <h1><span class="zb">Zigbee</span> Wars</h1>
+      <h1><span class="zb">Zigbee</span> Wars <span class="ver">2.0</span></h1>
       <p class="error">Can't connect to the network: {{ connectError }}</p>
     </main>
 
     <main v-else-if="!db || !assignedName" class="panel">
-      <h1><span class="zb">Zigbee</span> Wars</h1>
+      <h1><span class="zb">Zigbee</span> Wars <span class="ver">2.0</span></h1>
       <p>Joining the network…</p>
     </main>
 
@@ -29,8 +29,16 @@
 
     <main v-else class="panel">
       <img class="logo" src="../favicon.svg" alt="" />
-      <h1><span class="zb">Zigbee</span> Wars</h1>
+      <h1><span class="zb">Zigbee</span> Wars <span class="ver">2.0</span></h1>
       <p class="spec">IEEE 802.15.4 · 2.4 GHz · channels 11–26</p>
+
+      <section class="news" aria-label="Newsflashes">
+        <figure v-for="n in NEWSFLASHES" :key="n.quote" class="flash">
+          <span class="flash-tag">Newsflash</span>
+          <blockquote>“{{ n.quote }}”</blockquote>
+          <figcaption>— {{ n.who }}</figcaption>
+        </figure>
+      </section>
       <form class="you" @submit.prevent="$event.target.querySelector('input').blur()">
         <label for="player-name">Your name</label>
         <input
@@ -97,6 +105,16 @@ import { loadPlayerName, savePlayerName } from './playerName.js'
 // The app's own path (e.g. '/sw/'), from where the page was opened. Not
 // import.meta.env.BASE_URL: under the shared `npm run dev` server that is '/'.
 const BASE = location.pathname.replace(/[^/]*$/, '')
+
+// What the people are saying. (Quotes verbatim, typos and all.)
+const NEWSFLASHES = [
+  { quote: 'Even better than the original!', who: 'devout player of Zigbee Wars 1.0' },
+  { quote: 'Wow, the straffing still works!', who: 'avid straffer in the original game' },
+  {
+    quote: 'You people still playing games instead of fixing network bugs?!?',
+    who: 'frustrated long-time Zigbee customer'
+  }
+]
 
 const db = shallowRef(null)
 const connectError = ref('')
@@ -243,6 +261,12 @@ h1 {
   text-transform: uppercase;
 }
 h1 .zb { color: var(--red); }
+/* "2.0": this is a rerun of the original Zigbee Wars on an embedded platform */
+h1 .ver {
+  display: inline-block; vertical-align: super; margin-left: 0.1em; padding: 0.05em 0.3em 0;
+  font-size: 0.4em; letter-spacing: 0.04em; line-height: 1.1;
+  color: #fff; background: var(--red); border-radius: 0.2em;
+}
 h2 { font-family: var(--heading); letter-spacing: 0.04em; }
 .error { color: var(--red); }
 </style>
@@ -262,6 +286,28 @@ h2 { font-family: var(--heading); letter-spacing: 0.04em; }
   font-family: var(--heading); font-weight: 600; letter-spacing: 0.2em;
   text-transform: uppercase; color: var(--red); margin: 0.6rem 0 0;
 }
+.news {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.7rem;
+  max-width: 52rem; margin: 1.4rem auto 0.4rem; text-align: left;
+}
+.flash {
+  margin: 0; padding: 0.7rem 0.9rem 0.6rem; position: relative;
+  background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--red);
+  border-radius: 8px; transform: rotate(-0.6deg);
+}
+.flash:nth-child(2) { transform: rotate(0.5deg); }
+.flash:nth-child(3) { transform: rotate(-0.3deg); }
+.flash-tag {
+  display: inline-block; padding: 0.05rem 0.45rem; border-radius: 3px;
+  font: 700 0.7rem var(--heading); letter-spacing: 0.18em; text-transform: uppercase;
+  color: #fff; background: var(--red); animation: blink-tag 1.6s steps(2, start) infinite;
+}
+.flash:nth-child(2) .flash-tag { animation-delay: 0.5s; }
+.flash:nth-child(3) .flash-tag { animation-delay: 1s; }
+@keyframes blink-tag { to { background: var(--red-deep); } }
+@media (prefers-reduced-motion: reduce) { .flash-tag { animation: none; } }
+.flash blockquote { margin: 0.45rem 0 0.3rem; font-size: 1.02rem; font-style: italic; line-height: 1.35; }
+.flash figcaption { color: var(--dim); font-size: 0.85rem; }
 .you {
   display: flex; gap: 0.6rem; align-items: center; justify-content: center; flex-wrap: wrap;
   margin: 1.2rem auto 0;

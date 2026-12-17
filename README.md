@@ -44,7 +44,7 @@ Vue 3 apps:
   opera about Linux, kernels and core dumps. All 23 songs, word for word, over
   a swirling background and a pinball table that plays itself until you grab
   the flippers (`Z` / `M`). Try "Smash the mirror".
-- **[/sw/](http://platycore.com/sw/)**: *Zigbee Wars*, an online battle for
+- **[/sw/](http://platycore.com/sw/)**: *Zigbee Wars 2.0*, a rerun of an old embedded-platform game as an online battle for
   2 to 32 players per ether. Pick a name (or be "Player N"), then open a public ether (a
   separate battlefield: give it a name, and anyone can join from the lobby, even mid-battle) or a
   private one (send the link to your friends). Everybody flies a rocket-ship
