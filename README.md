@@ -44,7 +44,7 @@ Vue 3 apps:
   opera about Linux, kernels and core dumps. All 23 songs, word for word, over
   a swirling background and a pinball table that plays itself until you grab
   the flippers (`Z` / `M`). Try "Smash the mirror".
-- **[/sw/](http://platycore.com/sw/)**: *Zigbee Wars 2.0*, a rerun of an old embedded-platform game as an online battle for
+- **[/zw/](http://platycore.com/zw/)**: *Zigbee Wars 2.0*, a rerun of an old embedded-platform game as an online battle for
   2 to 32 players per ether. Pick a name (or be "Player N"), then open a public ether (a
   separate battlefield: give it a name, and anyone can join from the lobby, even mid-battle) or a
   private one (send the link to your friends). Everybody flies a rocket-ship
@@ -62,7 +62,7 @@ The repo also keeps a few notes and assets about that Minecraft world.
 
 It's a private hobby project. If you'd like to join, contact the owner.
 
-Each app lives in its own folder (`lg/`, `train/`, `billy/`, `tommix/`, `sw/`, ...) with its own
+Each app lives in its own folder (`lg/`, `train/`, `billy/`, `tommix/`, `zw/`, ...) with its own
 `index.html` and Vite config. All apps share one `package.json`. The
 landing page builds its menu from `public/apps.json`, so adding an app
 means creating its folder and adding one entry (icon, title, subtitle and

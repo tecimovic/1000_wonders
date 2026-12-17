@@ -1,6 +1,6 @@
 // The player's chosen name, kept in a cookie for a year. An empty cookie
 // means "no name chosen": the game then assigns "Player N" for the visit.
-const COOKIE = 'swPlayerName'
+const COOKIE = 'zwPlayerName'
 
 export function loadPlayerName() {
   const m = document.cookie.match(new RegExp(`(?:^|; )${COOKIE}=([^;]*)`))

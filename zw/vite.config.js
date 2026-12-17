@@ -2,13 +2,13 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { fileURLToPath } from 'node:url'
 
-// Zigbee Wars 2.0, a multiplayer game. Served at /sw/.
+// Zigbee Wars 2.0, a multiplayer game. Served at /zw/.
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
-  base: '/sw/',
+  base: '/zw/',
   plugins: [vue()],
   build: {
-    outDir: '../dist/sw',
+    outDir: '../dist/zw',
     emptyOutDir: true
   }
 })

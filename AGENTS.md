@@ -29,7 +29,7 @@ public/             Static files for the landing page only, served at "/":
   tram.svg          Menu icon for train.
   billy.svg         Menu icon for billy (same as billy/favicon.svg).
   tommix.svg        Menu icon for tommix (same as tommix/favicon.svg).
-  sw.svg            Menu icon for sw (same as sw/favicon.svg).
+  zw.svg            Menu icon for zw (same as zw/favicon.svg).
   favicon.ico
 vite.config.js      Root config: builds the landing page, and is the config for
                     `npm run dev` (which serves the landing page AND every app).
@@ -97,8 +97,8 @@ tommix/             "Tommix": a psychedelic songbook for the Tommix filk (a
     pinball.js        The canvas pinball engine (plain JS, no Vue).
     App.vue           Everything else: background, score display, songs.
     components/PinballLayer.vue   Wraps pinball.js; keyboard controls.
-sw/                 "Zigbee Wars 2.0": an online multiplayer game on Firebase. → /sw/
-  index.html,       See "sw: Zigbee Wars" below.
+zw/                 "Zigbee Wars 2.0": an online multiplayer game on Firebase. → /zw/
+  index.html,       See "zw: Zigbee Wars" below.
   vite.config.js,
   favicon.svg
   database.rules.json   Firebase Realtime Database rules (paste into console).
@@ -370,13 +370,13 @@ and turns the psychedelia up; "Calm down" pauses all motion (also the
 default with `prefers-reduced-motion`). The song on screen is highlighted in
 the track list and kept in the URL hash (`#kernel-wizard`).
 
-### sw: Zigbee Wars
+### zw: Zigbee Wars
 
 Its full name is **"Zigbee Wars 2.0"**: it's a rerun of a game that ran,
 long ago, on an embedded platform. Show the "2.0" wherever the name appears
 (page title, menu heading, landing-page card, icon).
 Under the menu heading are three "Newsflash" quotes from fans of 1.0
-(`NEWSFLASHES` in `sw/src/App.vue`). They're the owner's words: keep them
+(`NEWSFLASHES` in `zw/src/App.vue`). They're the owner's words: keep them
 verbatim ("straffing" included).
 
 A multiplayer game, from 2 up to **32 players** ("nodes") per ether. In the UI a
@@ -384,7 +384,7 @@ game is called an **ether**: each one is a separate universe whose missiles
 never reach other ethers ("New public ether", "Leave ether", ...). The code
 and the database still say "game". On the menu, a
 player can type their name (up to 24 characters). It's stored in the
-`swPlayerName` cookie (`Path=/sw/`, one year; `sw/src/playerName.js`).
+`zwPlayerName` cookie (`Path=/zw/`, one year; `zw/src/playerName.js`).
 Without one they're "Player N" for the visit, the smallest N not used by
 anyone online (`online/<uid>` in the database).
 
@@ -392,7 +392,7 @@ anyone online (`online/<uid>` in the database).
 player can type (up to 40 characters); without one it's "Ether N", the
 smallest N not used in the lobby right now (`defaultRoomName` in
 `game.js`). The lobby shows the host, the number of nodes and whether the
-battle is on. "New private ether" gives a link (`/sw/?ether=<id>`; old `?game=` links still work) to send to
+battle is on. "New private ether" gives a link (`/zw/?ether=<id>`; old `?game=` links still work) to send to
 anyone. The battle in an ether starts when the second player joins, and more can join
 mid-battle (the ether shows an invite link) until it has 32 players
 (`MAX_PLAYERS` in `game.js`, the one place to change the cap). The 33rd gets "Maximum ether congestion reached, no more nodes can join the
@@ -423,13 +423,13 @@ trademark of the Connectivity Standards Alliance).
 
 Backend: **Firebase Realtime Database** with anonymous auth (no login; every
 browser gets a stable uid). The data layout is documented at the top of
-`sw/src/game.js`. Missiles in flight live under `missiles/<game>` (apart
+`zw/src/game.js`. Missiles in flight live under `missiles/<game>` (apart
 from the game, so heavy fire doesn't slow down the transactions for joining
 and dying); the shooter deletes each one after a few seconds. Each ship's
 channel is stored under `ships/<game>/<uid>`, readable only by its owner, so
 *every target's* own browser times each missile and reports its own death
 (`die`): nobody can peek at other ships. A player who joins mid-battle
-ignores missiles already in the air. The rules in `sw/database.rules.json`
+ignores missiles already in the air. The rules in `zw/database.rules.json`
 enforce the privacy of ships; they don't enforce the magazine or the game
 logic, so a determined cheater with devtools could cheat. It's a hobby
 project.
@@ -441,7 +441,7 @@ once is about the limit before it needs the paid plan.
 In dev, `window.__swDb` is the database connection (for scripted tests:
 e.g. filling a game with fake players).
 
-The Firebase web config in `sw/src/firebaseConfig.js` is public by design
+The Firebase web config in `zw/src/firebaseConfig.js` is public by design
 (it's not a secret; the rules protect the data). While it's empty, the game
 runs in **local demo mode**: two tabs of the same browser play each other
 through a SharedWorker (in memory; not localStorage, whose writes from two
@@ -475,7 +475,7 @@ The order in the file is the order on the page.
 |---|---|
 | `npm install` | Install dependencies (once). |
 | `npm run dev` | One dev server: landing page at `/`, apps at `/lg/`, `/train/`, ... |
-| `npm run dev:lg`, `npm run dev:train`, `npm run dev:billy`, `npm run dev:tommix`, `npm run dev:sw` | Dev server for a single app. |
+| `npm run dev:lg`, `npm run dev:train`, `npm run dev:billy`, `npm run dev:tommix`, `npm run dev:zw` | Dev server for a single app. |
 | `npm run build` | Build the landing page and every app into `dist/`. |
 | `npm run preview` | Serve the built `dist/` locally, the way the server does. |
 | `./deploy` | Build, then FTP-upload `dist/` to platycore.com. Needs the `DG_FTP_USERNAME` and `DG_FTP_PASSWORD` environment variables. |

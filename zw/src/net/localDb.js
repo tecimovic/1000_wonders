@@ -7,15 +7,15 @@ export function connectLocal() {
   if (typeof SharedWorker === 'undefined') {
     throw new Error('local demo mode needs a desktop browser (SharedWorker), or configure Firebase.')
   }
-  let uid = sessionStorage.getItem('sw-local-uid')
+  let uid = sessionStorage.getItem('zw-local-uid')
   if (!uid) {
     uid = 'local-' + Math.random().toString(36).slice(2, 10)
-    sessionStorage.setItem('sw-local-uid', uid)
+    sessionStorage.setItem('zw-local-uid', uid)
   }
 
   const port = new SharedWorker(new URL('./localWorker.js', import.meta.url), {
     type: 'module',
-    name: 'sw-localdb'
+    name: 'zw-localdb'
   }).port
   let tree = {} // latest copy, pushed by the worker after every write
   const watchers = new Set()

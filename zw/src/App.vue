@@ -1,5 +1,5 @@
 <template>
-  <div class="sw">
+  <div class="zw">
     <header class="top">
       <a class="back" href="/">← All apps</a>
       <span v-if="db?.mode === 'local'" class="mode" title="Firebase is not configured yet">
@@ -102,7 +102,7 @@ import { connect } from './net/connect.js'
 import { createGame, defaultRoomName, defaultPlayerName, NAME_MAX, PLAYER_NAME_MAX, MAX_PLAYERS } from './game.js'
 import { loadPlayerName, savePlayerName } from './playerName.js'
 
-// The app's own path (e.g. '/sw/'), from where the page was opened. Not
+// The app's own path (e.g. '/zw/'), from where the page was opened. Not
 // import.meta.env.BASE_URL: under the shared `npm run dev` server that is '/'.
 const BASE = location.pathname.replace(/[^/]*$/, '')
 
@@ -272,7 +272,7 @@ h2 { font-family: var(--heading); letter-spacing: 0.04em; }
 </style>
 
 <style scoped>
-.sw { max-width: 960px; margin: 0 auto; padding: 0 16px 3rem; }
+.zw { max-width: 960px; margin: 0 auto; padding: 0 16px 3rem; }
 .top { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; padding: 0.8rem 0; }
 .back { color: var(--dim); text-decoration: none; }
 .back:hover { color: var(--text); }

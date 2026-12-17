@@ -8,8 +8,8 @@
     "dev:train": "vite --config train/vite.config.js",
     "dev:billy": "vite --config billy/vite.config.js",
     "dev:tommix": "vite --config tommix/vite.config.js",
-    "dev:sw": "vite --config sw/vite.config.js",
-    "build": "vite build && vite build --config lg/vite.config.js && vite build --config train/vite.config.js && vite build --config billy/vite.config.js && vite build --config tommix/vite.config.js && vite build --config sw/vite.config.js",
+    "dev:zw": "vite --config zw/vite.config.js",
+    "build": "vite build && vite build --config lg/vite.config.js && vite build --config train/vite.config.js && vite build --config billy/vite.config.js && vite build --config tommix/vite.config.js && vite build --config zw/vite.config.js",
     "preview": "vite preview"
   },
   "dependencies": {
