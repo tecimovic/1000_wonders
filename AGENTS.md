@@ -441,8 +441,8 @@ players who closed their tab don't count (`lastOneOut`). For the
 disconnect case, GameView arms a disconnect handler while it's the last
 one online. A kept ether stays until the etherverse administration deletes
 it: when empty it stays in the lobby ("empty · kept forever") and anyone
-can join. (A kept ether whose battle is over stays too, but nobody can join
-a finished battle.)
+can join. A kept ether is a place, not a match: it stays in the lobby
+forever, and there are **no restrictions on (re)joining** (see below).
 
 Each player has a rocket-ship on one of 16 channels, 11 to 26 (Zigbee's
 2.4 GHz channels), starting on a random one. The controls are Left, Right
@@ -455,14 +455,29 @@ empty you wait. The magazine is shown under the channels and counted in the
 shooter's own browser. An incoming missile flies unseen for 1 s
 (`MISSILE_HIDDEN_MS`), then shows up for 0.5 s (`MISSILE_WARNING_MS`) before it strikes: the
 target can move out of the way. A ship on that channel when it strikes is
-blown up; its player is out and watches the rest. The **last node
-standing wins**. After the first kill (`firstBlood` in `game.js`), so does
+blown up; its player watches, or presses **"Fly again"** to respawn (full
+magazine; `respawn` in `game.js`). The **last node standing wins**: the
+battle is then "over", and the winner waits for challengers. It stays in
+the lobby ("winner awaits challengers"), and anyone joining or respawning
+reopens it (`reopen`). Nobody is ever locked out: dead players fly again,
+people leave and rejoin, finished battles start again. After the first kill (`firstBlood` in `game.js`), so does
 the last one left when everyone else leaves, or when every other living
 player has been offline for 10 s (`ABANDON_MS`). Before it, players just
 come and go: someone who drops in and leaves doesn't hand the creator a
 victory and close the ether. While the host of a public ether is alone,
 it's listed in the lobby only while the host is connected.
 The game shows all players (alive, offline, blown up) and a casualty feed.
+
+Housekeeping, so that an ether can live forever:
+- **Ghosts:** a player who closes the tab stays in the ether as offline
+  (that's how the others see who left). Whoever joins next clears out all
+  offline players (entry, seat, ship, magazine) in the same write, so ghosts
+  never fill up the 32 seats. A player cleared out during a network blip
+  rejoins automatically when they're back.
+- **Kills older than an hour** (`KILL_FEED_KEEP_MS`) are pruned when the
+  next kill happens, so the casualty feed (and the ether) doesn't grow
+  forever. That's a separate write, so a clock disagreement can never block
+  a death.
 
 Look: themed on the Zigbee wireless protocol: Zigbee red (`--red` in
 `App.vue`), a faint mesh-network background, channels labeled with their
@@ -477,9 +492,11 @@ documented at the top of `zw/src/game.js`. It's split into small pieces
 (`meta`, `state`, `players/<uid>`, `seats/<n>`, `kills`, `missiles`, `mag`)
 so that **`zw/database.rules.json` can check every write**:
 
-- You can only write your own player entry; dead players stay dead; only the
-  victim records their death; `meta` is written once; `state` only moves
-  forward (playing → over), and a winner must be alive.
+- You can only write your own player entry (or clear out an offline
+  ghost, as a player of that ether); only the victim records their death;
+  `meta` is written once; `state` goes playing → over → playing (when
+  someone joins or respawns), and a winner must be alive. Dead players may
+  respawn: that's a feature, not a cheat.
 - The 32-player cap is 32 **seats**: joining claims a free seat together with
   the player entry, so the server enforces the cap even under races.
 - A missile must be yours, on channel 11–26, stamped with the server's

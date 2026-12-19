@@ -13,7 +13,7 @@
 
 import {
   MAX_MISSILE, MISSILE_RELOAD_RATE, RELOAD_SLACK, MAX_PLAYERS, FIRST_CHANNEL, LAST_CHANNEL,
-  NAME_MAX, PLAYER_NAME_MAX, ADMIN_MS
+  NAME_MAX, PLAYER_NAME_MAX, ADMIN_MS, KILL_FEED_KEEP_MS
 } from '../src/config.js'
 
 const SEATS = Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1)
@@ -57,6 +57,15 @@ const ether = "root.child('games').child($g)"
 const etherGone = `${signedIn} && !newData.exists() && !newData.parent().parent().child('games').child($g).child('meta').exists()`
 const either = (...xs) => xs.map((x) => `(${x})`).join(' || ')
 
+// Is the writer a player of ether $g, before or after this write (joining)?
+const playerOf = (gamesBefore, gamesAfter) =>
+  `(${gamesBefore}.child('players').child(auth.uid).exists() || ${gamesAfter}.child('players').child(auth.uid).exists())`
+// For ships/$g/$uid and mag/$g/$uid: a player of the ether tidies away the
+// record of someone who's no longer in it (an evicted ghost).
+const tidyGone = (up) =>
+  `${signedIn} && !newData.exists() && !newData${up}.child('games').child($g).child('players').child($uid).exists() && ` +
+  playerOf(ether, `newData${up}.child('games').child($g)`)
+
 // Seat numbers as a regex: /^(1|2|...|32)$/.
 const seatKey = `/^(${SEATS.join('|')})$/`
 
@@ -98,9 +107,12 @@ export function buildRules() {
           },
           state: {
             '.write': `${signedIn} && (data.parent().child('players').child(auth.uid).exists() || newData.parent().child('players').child(auth.uid).exists())`,
+            // playing → over (the last one standing waits for challengers) →
+            // playing again (someone joined or respawned).
             '.validate':
               "newData.hasChild('status') && ((!data.exists() && newData.child('status').val() === 'playing') || " +
-              "(data.child('status').val() === 'playing' && newData.child('status').val() === 'over'))",
+              "(data.child('status').val() === 'playing' && newData.child('status').val() === 'over') || " +
+              "(data.child('status').val() === 'over' && newData.child('status').val() === 'playing'))",
             status: { '.validate': "newData.val() === 'playing' || newData.val() === 'over'" },
             winner: {
               '.validate':
@@ -111,15 +123,21 @@ export function buildRules() {
           },
           players: {
             $uid: {
-              '.write': `${signedIn} && auth.uid === $uid`,
+              // Your own entry; or clearing out a ghost (a player who went
+              // offline) as a player of this ether, e.g. while joining.
+              '.write': either(
+                `${signedIn} && auth.uid === $uid`,
+                `${signedIn} && data.exists() && !newData.exists() && data.child('online').val() === false && ` +
+                  playerOf('data.parent().parent()', 'newData.parent().parent()')
+              ),
               '.validate':
                 "newData.hasChildren(['name', 'joinedAt', 'alive', 'seat']) && " +
                 "newData.parent().parent().child('seats').child(newData.child('seat').val() + '').val() === $uid && " +
-                "(data.exists() || (newData.child('alive').val() === true && newData.parent().parent().child('state').child('status').val() !== 'over'))",
+                "(data.exists() || newData.child('alive').val() === true)",
               name: { '.validate': str(1, PLAYER_NAME_MAX) },
               joinedAt: { '.validate': 'newData.isNumber()' },
-              // Dead stays dead.
-              alive: { '.validate': 'newData.isBoolean() && (!data.exists() || data.val() === true || newData.val() === false)' },
+              // Dead players may respawn: no restrictions on flying again.
+              alive: { '.validate': 'newData.isBoolean()' },
               online: { '.validate': 'newData.isBoolean()' },
               seat: { '.validate': `${int(1, MAX_PLAYERS)} && (!data.exists() || data.val() === newData.val())` },
               $other: no
@@ -127,11 +145,15 @@ export function buildRules() {
           },
           kills: {
             $k: {
-              // Only the victim records a kill, as they die.
-              '.write':
+              // Only the victim records a kill, as they die. Any player may
+              // prune kills older than KILL_FEED_KEEP_MS.
+              '.write': either(
                 `${signedIn} && !data.exists() && newData.child('victim').val() === auth.uid && ` +
-                "root.child('games').child($g).child('players').child(auth.uid).child('alive').val() === true && " +
-                "newData.parent().parent().child('players').child(auth.uid).child('alive').val() === false",
+                  "root.child('games').child($g).child('players').child(auth.uid).child('alive').val() === true && " +
+                  "newData.parent().parent().child('players').child(auth.uid).child('alive').val() === false",
+                `${signedIn} && data.exists() && !newData.exists() && data.child('at').isNumber() && ` +
+                  `data.child('at').val() < now - ${KILL_FEED_KEEP_MS} && ${ether}.child('players').child(auth.uid).exists()`
+              ),
               '.validate': "newData.hasChildren(['by', 'byName', 'victim', 'victimName', 'slot', 'at'])",
               by: { '.validate': shortStr(128) },
               byName: { '.validate': str(1, PLAYER_NAME_MAX) },
@@ -142,10 +164,15 @@ export function buildRules() {
               $other: no
             }
           },
-          // MAX_PLAYERS seats: joining claims a free one, so the cap holds.
+          // MAX_PLAYERS seats: joining claims a free one, so the cap holds. A
+          // seat whose player is gone after this write (an evicted ghost) may
+          // be freed or taken over by a player of the ether.
           seats: {
             $n: {
-              '.write': `${signedIn} && (data.exists() ? (data.val() === auth.uid && !newData.exists()) : newData.val() === auth.uid)`,
+              '.write':
+                `${signedIn} && (data.exists() ? ((data.val() === auth.uid && !newData.exists()) || ` +
+                `(!newData.parent().parent().child('players').child(data.val()).exists() && ` +
+                `${playerOf('data.parent().parent()', 'newData.parent().parent()')})) : newData.val() === auth.uid)`,
               '.validate':
                 `$n.matches(${seatKey}) && newData.val() === auth.uid && ` +
                 "newData.parent().parent().child('players').child(auth.uid).child('seat').val() + '' === $n"
@@ -185,7 +212,7 @@ export function buildRules() {
         $g: {
           '.write': either(adminDeletes, lastOneOut(ether), etherGone),
           $uid: {
-            '.write': `${signedIn} && auth.uid === $uid`,
+            '.write': either(`${signedIn} && auth.uid === $uid`, tidyGone('.parent().parent().parent()')),
             '.validate':
               "newData.hasChildren(['n', 't', 'k']) && newData.child('t').val() === now && " +
               `newData.child('n').val() >= 0 && newData.child('n').val() <= ${MAX_MISSILE - 1} && ` +
@@ -214,7 +241,7 @@ export function buildRules() {
           count: {
             '.validate': `newData.isNumber() && newData.val() >= 0 && newData.val() < ${MAX_PLAYERS} && (newData.val() >= 1 || newData.parent().child('keep').val() === true)`
           },
-          status: { '.validate': "newData.val() === 'playing'" },
+          status: { '.validate': "newData.val() === 'playing' || newData.val() === 'over'" },
           keep: { '.validate': 'newData.isBoolean()' },
           $other: no
         }
@@ -226,7 +253,7 @@ export function buildRules() {
           '.write': either(adminDeletes, lastOneOut(ether), etherGone),
           $uid: {
             '.read': `${signedIn} && auth.uid === $uid`,
-            '.write': `${signedIn} && auth.uid === $uid`,
+            '.write': either(`${signedIn} && auth.uid === $uid`, tidyGone('.parent().parent().parent()')),
             '.validate': channel
           }
         }

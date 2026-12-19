@@ -23,6 +23,9 @@ export const MAX_PLAYERS = 32
 // If every other living player is offline this long (after the first kill),
 // the last one online wins.
 export const ABANDON_MS = 10000
+// Kills older than this drop out of an ether's casualty feed (and the
+// database), so an ether that lives forever doesn't grow forever.
+export const KILL_FEED_KEEP_MS = 3600 * 1000
 // The channels (Zigbee's 2.4 GHz channels 11 to 26).
 export const FIRST_CHANNEL = 11
 export const LAST_CHANNEL = 26

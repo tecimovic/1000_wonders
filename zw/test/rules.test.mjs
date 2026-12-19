@@ -5,7 +5,7 @@ import { connectFirebase } from '../src/net/firebaseDb.js'
 import { adminRecord, adminLogin, isAdmin, nukeEther, wipeEtherverse, resetStats } from '../src/admin.js'
 import {
   MAX_MISSILE, MISSILE_RELOAD_RATE,
-  createGame, enterGame, leaveGame, firstBlood, etherRemoval, lastOneOut, ensureShip, fire, die, flatten, MAX_PLAYERS, CONGESTION
+  createGame, enterGame, leaveGame, respawn, firstBlood, etherRemoval, lastOneOut, ensureShip, fire, die, flatten, MAX_PLAYERS, CONGESTION
 } from '../src/game.js'
 
 const config = { apiKey: 'demo', projectId: 'demo-zw', databaseURL: 'http://127.0.0.1:9000?ns=demo-zw-default-rtdb' }
@@ -135,15 +135,12 @@ await denied('Bob speaks for Alice on the site', () => bob.update({ ['online/ali
 
 console.log('Death and victory')
 await allowed('Carol is hit and records her own death', () => die(carol, g, 'bob', 'Bobby', 'Carol', 14))
-await denied('Carol comes back to life', () => carol.update({ [`games/${g}/players/carol/alive`]: true }))
 await denied('Carol records a second death', () =>
   carol.update({ [`games/${g}/kills/${key()}`]: { by: 'bob', byName: 'Bobby', victim: 'carol', victimName: 'Carol', slot: 14, at: carol.TIMESTAMP } }))
 await denied('dead Carol fires', () => fire(carol, g, 14, MAX_MISSILE - 1))
 await allowed('Alice is hit: Bob is the last node standing', () => die(alice, g, 'bob', 'Bobby', 'Alice', 15))
 const end = flatten(await bob.get(`games/${g}`))
 check(end.status === 'over' && end.winner === 'bob', `the ether is over, Bob won (${end.status}, ${end.winner})`)
-await denied('Mallory tries to join a finished battle', () =>
-  mallory.update({ [`games/${g}/players/mallory`]: { name: 'M', joinedAt: 1, alive: true, seat: 9 }, [`games/${g}/seats/9`]: 'mallory' }))
 await allowed('everyone leaves', async () => {
   await leaveGame(carol, g)
   await leaveGame(alice, g)
@@ -195,7 +192,37 @@ await denied('an ether created in the old "waiting" state', () => {
     [`games/${x}/seats/1`]: 'alice'
   })
 })
-await denied('an over ether is reopened', () => bob.update({ [`games/${g}/state`]: { status: 'playing' } }))
+
+console.log('Forever ethers: finished battles reopen, the dead fly again, ghosts go')
+const [lily, mike, nina, oscar] = await Promise.all(['lily', 'mike', 'nina', 'oscar'].map(as))
+const fe = await createGame(lily, 'public', 'Forever arena', 'Lily', true)
+await enterGame(mike, fe, 'Mike')
+await ensureShip(mike, fe)
+await fire(mike, fe, 12, MAX_MISSILE - 1)
+await allowed('Mike is blown up', () => die(mike, fe, 'lily', 'Lily', 'Mike', 12))
+let fg = flatten(await owner(`games/${fe}`))
+check(fg.status === 'over' && fg.winner === 'lily', 'Lily is the last node standing')
+check((await owner(`lobby/${fe}`))?.status === 'over', 'the finished battle stays in the lobby')
+await allowed('a newcomer joins the finished battle', () => enterGame(nina, fe, 'Nina'))
+check(flatten(await owner(`games/${fe}`)).status === 'playing', 'and it is on again')
+await allowed('Mike flies again', () => respawn(mike, fe))
+check(flatten(await owner(`games/${fe}`)).players.mike.alive === true, 'Mike is back in the game')
+await denied('Nina renames Mike', () => nina.update({ [`games/${fe}/players/mike/name`]: 'Mikey' }))
+await denied('Nina clears out Lily, who is online', () => {
+  const s = fg.players.lily.seat
+  return nina.update({ [`games/${fe}/players/lily`]: null, [`games/${fe}/seats/${s}`]: null })
+})
+await mike.update({ [`games/${fe}/players/mike/online`]: false }) // Mike closed his tab
+await denied('an outsider clears out the ghost', () => mallory.update({ [`games/${fe}/players/mike`]: null }))
+await allowed('Oscar joins, clearing out the ghost Mike', () => enterGame(oscar, fe, 'Oscar'))
+fg = flatten(await owner(`games/${fe}`))
+check(!fg.players.mike && !Object.values(fg.seats).includes('mike') && (await owner(`ships/${fe}/mike`)) === null &&
+  (await owner(`mag/${fe}/mike`)) === null, 'the ghost is gone: entry, seat, ship and magazine')
+await owner(`games/${fe}/kills/ancient`, 'PUT', { by: 'lily', byName: 'Lily', victim: 'x', victimName: 'X', slot: 11, at: Date.now() - 2 * 3600 * 1000 })
+const fresh = Object.keys(fg.kills)[0]
+await denied('pruning a fresh kill', () => nina.update({ [`games/${fe}/kills/${fresh}`]: null }))
+await denied('an outsider prunes an old kill', () => mallory.update({ [`games/${fe}/kills/ancient`]: null }))
+await allowed('a player prunes a 2-hour-old kill', () => nina.update({ [`games/${fe}/kills/ancient`]: null }))
 
 console.log('Ether lifetime')
 const [frank, gina, hank, ivy] = await Promise.all(['frank', 'gina', 'hank', 'ivy'].map(as))

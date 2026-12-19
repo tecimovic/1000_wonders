@@ -11,13 +11,16 @@
 //                       the ether is deleted when the last player still online leaves
 //                       or disconnects (players who closed their tab don't count)
 //   games/<id>/state    { status: 'playing'|'over', winner: uid }
-//                       status only moves forward
+//                       'over' = the last one standing is waiting for challengers:
+//                       anyone joining or respawning reopens the battle
 //   games/<id>/players/<uid>  { name, joinedAt, alive, online, seat }   only you write
-//                       yours; once dead, you stay dead
+//                       yours (dead players may respawn); players who went offline
+//                       ("ghosts", e.g. closed their tab) are cleared out by whoever
+//                       joins next, so they don't hold seats forever
 //   games/<id>/seats/<1..32>  uid   to join you claim a free seat (with your player
 //                       entry, in one write): only 32 seats, so the cap holds
 //   games/<id>/kills/<key>    { by, byName, victim, victimName, slot, at }
-//                       only the victim records it
+//                       only the victim records it; pruned after KILL_FEED_KEEP_MS
 //   missiles/<id>/<key> { by: uid, slot, at }   in flight; `by` must be you, `at`
 //                       the server's time
 //   mag/<id>/<uid>      { n, t, k }  your magazine after your last shot (missile k)
@@ -50,7 +53,9 @@
 // live in config.js, which the database rules are generated from too.
 // Re-exported here, so the components get everything game-related from one
 // module.
-import { MISSILE_HIDDEN_MS, MISSILE_WARNING_MS, MAX_PLAYERS, FIRST_CHANNEL, LAST_CHANNEL } from './config.js'
+import {
+  MISSILE_HIDDEN_MS, MISSILE_WARNING_MS, MAX_PLAYERS, FIRST_CHANNEL, LAST_CHANNEL, KILL_FEED_KEEP_MS
+} from './config.js'
 export * from './config.js'
 
 export const CONGESTION = 'Maximum ether congestion reached, no more nodes can join the network.'
@@ -121,7 +126,7 @@ export const playerList = (game) =>
 // The lobby entry that matches the (flattened) game: listed while public and
 // joinable (a kept-forever ether stays listed even when empty).
 function lobbyUpdate(id, g, count) {
-  if (!g || g.visibility !== 'public' || g.status === 'over' || count >= MAX_PLAYERS || (count <= 0 && !g.keep)) {
+  if (!g || g.visibility !== 'public' || count >= MAX_PLAYERS || (count <= 0 && !g.keep)) {
     return { [`lobby/${id}`]: null }
   }
   const entry = { name: g.name, hostName: g.hostName, host: g.host, createdAt: g.createdAt, count, status: g.status }
@@ -158,17 +163,20 @@ export async function enterGame(db, id, playerName) {
     }
     return
   }
-  if (g.status === 'over') throw new Error('The battle in this ether is already over.')
-  if (g.count >= MAX_PLAYERS) throw new Error(CONGESTION)
-
-  // Claim a free seat together with the player entry. Only 32 seats exist,
-  // and the rules refuse a taken one, so two can't squeeze into the last.
+  // Claim a free seat together with the player entry. Only MAX_PLAYERS seats
+  // exist, and the rules refuse a taken one, so two can't squeeze into the
+  // last. Ghosts (players who went offline) are cleared out in the same
+  // write, and their seats count as free.
   for (let attempt = 0; ; attempt++) {
-    const seat = Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1).find((s) => !g.seats[s])
+    const ghosts = playerList(g).filter((p) => p.online === false)
+    const ghostSeats = new Set(ghosts.map((p) => p.seat))
+    const free = (s) => !g.seats[s] || ghostSeats.has(s)
+    const seat = Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1).find(free)
     if (!seat) throw new Error(CONGESTION)
     try {
-      if (db.mode === 'local' && (await db.get(`games/${id}/seats/${seat}`))) throw new Error('taken')
+      if (db.mode === 'local' && (await db.get(`games/${id}/seats/${seat}`)) && !ghostSeats.has(seat)) throw new Error('taken')
       await db.update({
+        ...Object.assign({}, ...ghosts.map((p) => evict(id, p))),
         [`games/${id}/players/${db.uid}`]: { name: playerName, joinedAt: Date.now(), alive: true, online: true, seat },
         [`games/${id}/seats/${seat}`]: db.uid
       })
@@ -176,11 +184,36 @@ export async function enterGame(db, id, playerName) {
     } catch (e) {
       if (attempt >= 5) throw e
       g = flatten(await db.get(`games/${id}`)) // someone took it: look again
-      if (g.status === 'over') throw new Error('The battle in this ether is already over.')
+      if (!g) throw new Error('This ether does not exist (any more).')
     }
   }
-  const count = flatten(await db.get(`games/${id}`)).count
-  await db.update(lobbyUpdate(id, g, count))
+  await reopen(db, id)
+}
+
+// Removes a player who went offline (a ghost): entry, seat, ship, magazine.
+const evict = (id, p) => ({
+  [`games/${id}/players/${p.uid}`]: null,
+  [`games/${id}/seats/${p.seat}`]: null,
+  [`ships/${id}/${p.uid}`]: null,
+  [`mag/${id}/${p.uid}`]: null
+})
+
+// A finished battle (the winner waiting for challengers) is on again as soon
+// as someone joins or respawns. Also brings the lobby entry up to date.
+async function reopen(db, id) {
+  await db.transaction(`games/${id}/state`, (s) => {
+    if (!s) return s
+    if (s.status !== 'over') return
+    return { status: 'playing' }
+  })
+  const g = flatten(await db.get(`games/${id}`))
+  if (g) await db.update(lobbyUpdate(id, g, g.count))
+}
+
+// A dead player flies again: back to life, battle on.
+export async function respawn(db, id) {
+  await db.update({ [`games/${id}/players/${db.uid}/alive`]: true })
+  await reopen(db, id)
 }
 
 // Ends the battle if at most one player is left alive (the winner, or nobody).
@@ -189,11 +222,12 @@ async function settle(db, id) {
   if (!g || g.status !== 'playing') return
   const alive = playerList(g).filter((p) => p.alive)
   if (alive.length > 1) return
-  await db.transaction(`games/${id}/state`, (s) => {
+  const { committed } = await db.transaction(`games/${id}/state`, (s) => {
     if (!s) return s
     if (s.status !== 'playing') return
     return alive.length ? { status: 'over', winner: alive[0].uid } : { status: 'over' }
   })
+  if (committed) await db.update(lobbyUpdate(id, { ...g, status: 'over' }, g.count))
 }
 
 // Leaving frees your seat. After the first kill, if only one player is left
@@ -277,6 +311,17 @@ export async function die(db, id, killer, killerName, myName, slot) {
     }
   })
   await settle(db, id)
+  await pruneKills(db, id)
+}
+
+// Kills older than KILL_FEED_KEEP_MS go (the feed shows the latest few), so
+// an ether that lives forever doesn't grow forever. A separate write, with a
+// minute of margin for clock differences: if the rules disagree, nothing lost.
+async function pruneKills(db, id) {
+  const kills = (await db.get(`games/${id}/kills`)) || {}
+  const cutoff = Date.now() - KILL_FEED_KEEP_MS - 60000
+  const old = Object.keys(kills).filter((key) => kills[key]?.at < cutoff)
+  if (old.length) await db.update(Object.fromEntries(old.map((key) => [`games/${id}/kills/${key}`, null]))).catch(() => {})
 }
 
 // After the first kill, everybody else still alive has been offline for

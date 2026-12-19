@@ -54,7 +54,7 @@ Vue 3 apps:
   magazine holds 8 missiles: fire them as fast as you like, then wait while
   it refills, one every half second. An incoming missile shows up half a second
   before it strikes, so if it's on your channel, move! Last node standing
-  wins. Past 32 players, the ether is congested. Runs on Firebase. An
+  wins, until the next challenger shows up; blown-up players can fly again. Past 32 players, the ether is congested. Runs on Firebase. An
   etherverse god (behind a password) can delete ethers, or wipe them all.
   An ether vanishes when its last player leaves, unless you choose to keep
   it around forever. Live counters show how many ethers were created, nodes

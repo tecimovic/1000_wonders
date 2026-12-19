@@ -55,7 +55,11 @@
               <strong>{{ g.name || 'Ether ?' }}</strong>
               <small>
                 {{ g.hostName || 'Someone' }} · {{ g.count ?? 1 }}/{{ MAX_PLAYERS }} nodes ·
-                {{ g.count === 0 ? 'empty' : g.count === 1 ? 'one lonely node' : 'battle on' }}
+                {{
+                  g.count === 0 ? 'empty'
+                  : g.status === 'over' ? 'winner awaits challengers'
+                  : g.count === 1 ? 'one lonely node' : 'battle on'
+                }}
                 <template v-if="g.keep"> · kept forever</template> · opened {{ ago(g.createdAt) }}
               </small>
             </span>

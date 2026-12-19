@@ -25,11 +25,14 @@
       <section class="status" :class="statusClass">
         <template v-if="game.status === 'over'">
           <h2>{{ won ? 'Victory!' : `${winnerName} wins.` }}</h2>
-          <p>{{ won ? 'Last node standing. The ether is yours.' : myDeathText || 'Better luck next time.' }}</p>
+          <p v-if="won">Last node standing. The ether is yours, until the next challenger shows up.</p>
+          <p v-else>{{ myDeathText || 'Better luck next time.' }}</p>
+          <button v-if="!me.alive" class="again" :disabled="respawning" @click="flyAgain">Fly again</button>
         </template>
         <template v-else-if="!me.alive">
           <h2>Your ship is space dust.</h2>
-          <p>{{ myDeathText }} Spectating the rest of the battle…</p>
+          <p>{{ myDeathText }} Watch the rest of the battle, or get back in.</p>
+          <button class="again" :disabled="respawning" @click="flyAgain">Fly again</button>
         </template>
         <template v-else>
           <h2 v-if="incomingSlots.length" class="alarm">Incoming on CH {{ incomingSlots.join(', ') }}!</h2>
@@ -147,7 +150,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   SLOTS, MISSILE_HIDDEN_MS, MISSILE_WARNING_MS, MAX_MISSILE, MISSILE_RELOAD_RATE, MAX_PLAYERS, ABANDON_MS,
-  playerList, flatten, firstBlood, lastOneOut, etherRemoval, isSlot, enterGame, leaveGame, ensureShip, moveShip, fire, die, claimVictory
+  playerList, flatten, firstBlood, lastOneOut, etherRemoval, isSlot, respawn, enterGame, leaveGame, ensureShip, moveShip, fire, die, claimVictory
 } from '../game.js'
 import { NUKED } from '../admin.js'
 
@@ -186,7 +189,10 @@ const feed = computed(() =>
   Object.values(game.value?.kills || {}).sort((a, b) => b.at - a.at).slice(0, 8)
 )
 const myDeathText = computed(() => {
-  const k = Object.values(game.value?.kills || {}).find((k) => k.victim === uid)
+  // The latest one: after a respawn, you may have died more than once.
+  const k = Object.values(game.value?.kills || {})
+    .filter((k) => k.victim === uid)
+    .sort((a, b) => b.at - a.at)[0]
   return k ? `${k.byName} blew you up on CH ${k.slot}.` : ''
 })
 const statusClass = computed(() => ({
@@ -275,6 +281,23 @@ let unwatchMissiles = null
 let stopPresence = null
 let stopLobby = null
 let stopAutoDelete = null
+let rejoined = false
+const respawning = ref(false)
+
+// Dead (or watching a won battle): back in with a full magazine.
+async function flyAgain() {
+  respawning.value = true
+  try {
+    await respawn(props.db, props.gameId)
+    dying = false // can be blown up again
+    ammo.value = MAX_MISSILE
+    note.value = ''
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    respawning.value = false
+  }
+}
 let leaving = false
 let firstMissiles = true
 const seen = new Set() // keys of missiles we've looked at (tracked or ignored)
@@ -385,9 +408,17 @@ function onGame(raw) {
   }
   game.value = g
   if (!g.players?.[uid]) {
-    error.value = 'You are no longer in this ether.'
+    // Cleared out as a ghost while offline (or left from another tab): get
+    // back in, once; if that fails, say so.
+    if (!rejoined) {
+      rejoined = true
+      enterGame(props.db, props.gameId, props.playerName).catch((e) => (error.value = e.message))
+    } else {
+      error.value = 'You are no longer in this ether.'
+    }
     return
   }
+  rejoined = false
 
   // While the host sits alone in a public ether, it's listed only while the
   // host is connected (closing the tab unlists it). Once others are in, the
@@ -466,6 +497,7 @@ onUnmounted(cleanup)
 <style scoped>
 .game { text-align: center; padding-top: 1rem; }
 .big { font-size: 1.3rem; margin-top: 3rem; }
+.again { margin-top: 0.4rem; }
 .nuked .big { margin-top: 1rem; font: 700 2rem var(--heading); letter-spacing: 0.06em; text-transform: uppercase; }
 .dim { color: var(--dim); }
 .boom {
