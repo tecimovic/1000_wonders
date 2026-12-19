@@ -1,7 +1,10 @@
 <script setup>
 import { ref, shallowRef, computed, onMounted, onBeforeUnmount } from 'vue'
 import { connect } from './net/connect.js'
-import { watchMen, sweepGhosts, join, spawnPoint, cleanName, NAME_MAX, STALE_MS } from './pit.js'
+import {
+  watchMen, sweepGhosts, join, spawnPoint, cleanName, watchFire, sweepFire, throwOnFire,
+  NAME_MAX, STALE_MS, FIRE_MAX, FIRE_STEP
+} from './pit.js'
 import { FACES, randomLook, randomFace, randomClothes } from './looks.js'
 import { createScene } from './scene.js'
 import * as audio from './audio.js'
@@ -20,14 +23,28 @@ const look = ref(randomLook())
 const joined = shallowRef(null) // the handle from join()
 const joining = ref(false)
 const soundOn = ref(localStorage.getItem('fpSound') !== 'off')
+const fireLevel = ref(0)
+const burningMin = ref(null) // minutes since the fire was lit, or null while it's out
 
 let scene = null
 let stopWatch = null
+let stopFire = null
 let sweepTimer = null
+let levelTimer = null
 let lastAll = {}
+let lastFire = {}
 
 const faceName = computed(() => FACES[look.value.face].name)
 const count = computed(() => men.value.size)
+const firePct = computed(() => (fireLevel.value / FIRE_MAX) * 100)
+const fireText = computed(() =>
+  fireLevel.value === 0 ? 'The fire is out. Somebody get cardboard.'
+    : fireLevel.value > FIRE_MAX * 0.8 ? 'Big and dangerous.'
+      : fireLevel.value < FIRE_MAX * 0.2 ? 'Barely a fire.' : 'A decent fire.')
+const burningText = computed(() =>
+  burningMin.value === null ? 'The fire is out.'
+    : burningMin.value === 0 ? 'Fire has been burning for less than a minute.'
+      : `Fire has been burning for ${burningMin.value} minute${burningMin.value === 1 ? '' : 's'}.`)
 const countText = computed(() =>
   count.value === 0 ? 'Nobody is at the fire. Typical.'
     : count.value === 1 ? '1 man is staring into the fire.'
@@ -49,6 +66,7 @@ async function sitDown() {
     const n = cleanName(name.value)
     saveName(n)
     sweepGhosts(db.value, lastAll)
+    sweepFire(db.value, lastFire)
     const h = await join(db.value, { name: n, look: look.value }, spawnPoint(men.value))
     joined.value = h
     scene.setMe({ x: h.state.x, z: h.state.z })
@@ -96,29 +114,55 @@ const keydown = (e) => onKey(e, true)
 const keyup = (e) => onKey(e, false)
 const blur = () => scene?.keys.clear()
 
-function onPointer(e) {
-  if (!joined.value) return
+function toScreen(e) {
   const r = canvas.value.getBoundingClientRect()
-  scene.walkTo(((e.clientX - r.left) * canvas.value.width) / r.width, ((e.clientY - r.top) * canvas.value.height) / r.height)
+  return [((e.clientX - r.left) * canvas.value.width) / r.width, ((e.clientY - r.top) * canvas.value.height) / r.height]
+}
+function onPointer(e) {
+  if (joined.value) scene.walkTo(...toScreen(e))
+}
+// The hand cursor over the cardboard stack and the pool.
+function onHover(e) {
+  canvas.value.style.cursor = joined.value && scene.clickableAt(...toScreen(e)) ? 'pointer' : ''
 }
 
 onMounted(async () => {
   scene = createScene(canvas.value, labels.value, {
     onMove: (x, z) => joined.value?.move(x, z),
-    onPop: (s) => soundOn.value && audio.pop(s)
+    onPop: (s) => soundOn.value && audio.pop(s),
+    onWhoosh: () => soundOn.value && audio.whoosh(),
+    onHiss: () => soundOn.value && audio.hiss(),
+    onCarry: (what) => joined.value?.carry(what),
+    onThrow: (what) => throwOnFire(db.value, what, scene.fire().level === 0)
   })
+  levelTimer = setInterval(() => {
+    const fire = scene.fire()
+    fireLevel.value = Math.round(fire.level)
+    burningMin.value = fire.since === null || !db.value ? null : Math.max(0, Math.floor((db.value.serverNow() - fire.since) / 60000))
+    audio.setIntensity(fireLevel.value / FIRE_MAX)
+  }, 250)
   window.addEventListener('keydown', keydown)
   window.addEventListener('keyup', keyup)
   window.addEventListener('blur', blur)
   try {
     db.value = await connect()
+    if (import.meta.env.DEV) window.__fpDb = db.value // for scripted tests
     stopWatch = watchMen(db.value, (m, all) => {
       men.value = m
       lastAll = all
       scene.setMen(m, db.value.uid)
     })
-    // Ghosts are hidden by watchMen; while we're at the fire, we also remove them.
-    sweepTimer = setInterval(() => joined.value && sweepGhosts(db.value, lastAll), STALE_MS / 2)
+    stopFire = watchFire(db.value, (fire) => {
+      lastFire = fire
+      scene.setFire(fire, db.value.serverNow)
+    })
+    // Ghosts are hidden by watchMen; while we're at the fire, we also remove
+    // them, and throws too old to matter.
+    sweepTimer = setInterval(() => {
+      if (!joined.value) return
+      sweepGhosts(db.value, lastAll)
+      sweepFire(db.value, lastFire)
+    }, STALE_MS / 2)
     status.value = ''
   } catch (e) {
     console.error(e)
@@ -129,7 +173,9 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   scene?.destroy()
   stopWatch?.()
+  stopFire?.()
   clearInterval(sweepTimer)
+  clearInterval(levelTimer)
   window.removeEventListener('keydown', keydown)
   window.removeEventListener('keyup', keyup)
   window.removeEventListener('blur', blur)
@@ -142,6 +188,11 @@ onBeforeUnmount(() => {
     <header class="bar">
       <a href="/" class="back">&lt; All apps</a>
       <h1>Virtual Fire Pit</h1>
+      <div class="meter" :title="fireText" role="meter" :aria-valuenow="fireLevel" aria-valuemin="0" :aria-valuemax="FIRE_MAX" aria-label="Fire level">
+        <span>Fire {{ fireLevel }}</span>
+        <span class="gauge"><span :style="{ width: firePct + '%' }"></span></span>
+        <span class="burning">{{ burningText }}</span>
+      </div>
       <div class="right">
         <button class="small" @click="toggleSound" :title="soundOn ? 'Mute the crackle' : 'Hear the crackle'">
           {{ soundOn ? 'Sound: on' : 'Sound: off' }}
@@ -152,7 +203,7 @@ onBeforeUnmount(() => {
 
     <main class="stage">
       <div class="screen">
-        <canvas ref="canvas" class="picture" tabindex="0" @pointerdown="onPointer"
+        <canvas ref="canvas" class="picture" tabindex="0" @pointerdown="onPointer" @pointermove="onHover"
           aria-label="The fire pit, with men standing around it"></canvas>
         <canvas ref="labels" class="labels" aria-hidden="true"></canvas>
       </div>
@@ -183,7 +234,10 @@ onBeforeUnmount(() => {
         </template>
       </section>
 
-      <p v-else class="help">{{ countText }} Arrows / WASD, or click the ground, to shuffle around.</p>
+      <p v-else class="help">
+        {{ fireText }} Cardboard feeds the fire (+{{ FIRE_STEP }}), water douses it (−{{ FIRE_STEP }}).
+        Arrows / WASD or click to walk.
+      </p>
     </main>
     <!-- Seasonal: on the join screen only, like Zigbee Wars' menu. -->
     <div v-if="!joined" class="season"><ChristmasOverlay avoid=".screen" /></div>
@@ -230,6 +284,35 @@ html, body {
 }
 .back:hover {
   color: #ffd23f;
+}
+.meter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 8px;
+  color: #ffb02e;
+  white-space: nowrap;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 24rem;
+}
+.burning {
+  flex-basis: 100%;
+  text-align: right;
+  font-size: 7px;
+  color: #c8a870;
+}
+.meter .gauge {
+  width: 90px;
+  height: 8px;
+  background: #2a1a10;
+  box-shadow: inset 0 0 0 1px #6b3f1f;
+}
+.meter .gauge span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #a0220c, #ff7a1a, #ffe066);
+  transition: width 0.25s;
 }
 .right {
   display: flex;
@@ -368,6 +451,7 @@ input {
 @media (max-width: 520px) {
   .bar { gap: 0.5rem; padding: 0.6rem 0.5rem; }
   .bar h1 { font-size: 8px; }
+  .meter .gauge { width: 40px; }
   .card { position: static; transform: none; margin-top: 0.5rem; }
   .stage { flex-direction: column; }
 }

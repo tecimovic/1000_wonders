@@ -6,12 +6,28 @@
 //     look:  { face, skin, hair, pattern, shirt, pants, hat }  (looks.js)
 //     x, z:  where he stands, in meters, inside the world bounds (config.js)
 //     seen:  server time of his last heartbeat (written === now)
+//     carry: 'box' or 'water' while he carries a cardboard box or a bucket (optional)
 //   }
+//   fire/throws/<key> = { at, by, water? }  one cardboard box (or, with
+//                                    water: true, a bucket of water) thrown
+//                                    in: server time, and the man who threw it
+//   fire/last/<uid>   = at           his last throw (for the cooldown)
+//   fire/started      = at           when the fire was last lit (went from 0
+//                                    to above 0), written with that throw
+//
+// The fire's level is computed from the throws (fireState), never stored:
+// +FIRE_STEP per box, -FIRE_STEP per bucket, between 0 and FIRE_MAX, minus FIRE_MAX per FIRE_DECAY_MS,
+// starting from "no fire" FIRE_KEEP_MS ago. Older throws (and fire/last
+// entries just as old) may be deleted by anyone. fire/started is what keeps
+// the start of a fire that has burned longer than that.
 //
 // Only a man writes his own entry. It disappears when his connection drops
 // (onDisconnect); if that never happens, he's a ghost after STALE_MS without
 // a heartbeat, and anyone at the fire may remove him.
-import { X_MAX, Z_MIN, Z_MAX, PIT_RADIUS, NAME_MAX, MOVE_SEND_MS, HEARTBEAT_MS, STALE_MS, MAX_SHOWN } from './config.js'
+import {
+  X_MAX, Z_MIN, Z_MAX, PIT_RADIUS, NAME_MAX, MOVE_SEND_MS, HEARTBEAT_MS, STALE_MS, MAX_SHOWN,
+  FIRE_MAX, FIRE_STEP, FIRE_DECAY_MS, FIRE_KEEP_MS
+} from './config.js'
 import { FACES, isLook } from './looks.js'
 
 export * from './config.js'
@@ -23,7 +39,8 @@ const inBounds = (x, z) =>
 
 export function isMan(m) {
   return Boolean(m) && typeof m === 'object' && typeof m.name === 'string' &&
-    m.name.length >= 1 && m.name.length <= NAME_MAX && isLook(m.look) && inBounds(m.x, m.z)
+    m.name.length >= 1 && m.name.length <= NAME_MAX && isLook(m.look) && inBounds(m.x, m.z) &&
+    (m.carry === undefined || m.carry === 'box' || m.carry === 'water')
 }
 
 export const isStale = (db, m) => typeof m.seen === 'number' && db.serverNow() - m.seen > STALE_MS
@@ -45,6 +62,79 @@ export function sweepGhosts(db, all) {
   for (const [uid, m] of Object.entries(all || {})) {
     if (uid !== db.uid && m && isStale(db, m)) db.update({ [`men/${uid}`]: null }).catch(() => {})
   }
+}
+
+// ── The fire ───────────────────────────────────────────────────────────────
+
+// Well-formed throws, oldest first: [{ key, at, by }].
+export function throwList(throws) {
+  const list = []
+  for (const [key, t] of Object.entries(throws || {})) {
+    if (t && Number.isFinite(t.at) && typeof t.by === 'string') list.push({ key, at: t.at, by: t.by, water: t.water === true })
+  }
+  return list.sort((a, b) => a.at - b.at)
+}
+
+// The fire at server time `now`, from the throws (oldest first) and the
+// stored fire/started: { level, since } (since: when it was lit, or null
+// while it's out).
+export function fireState(list, now, started = null) {
+  const rate = FIRE_MAX / FIRE_DECAY_MS
+  const from = now - FIRE_KEEP_MS
+  let level = 0
+  let t = from
+  let since = null
+  let relit = false // lit again after going out, inside the window: exact
+  for (const t0 of list) {
+    if (t0.at < from) continue // too old: the fold starts from "no fire"
+    const at = Math.min(t0.at, now) // clocks never agree to the millisecond
+    const before = Math.max(0, level - (at - t) * rate)
+    t = at
+    if (t0.water) {
+      level = Math.max(0, before - FIRE_STEP)
+      continue
+    }
+    if (before === 0) {
+      relit = since !== null
+      since = at
+    }
+    level = Math.min(FIRE_MAX, before + FIRE_STEP)
+  }
+  level = Math.max(0, level - (now - t) * rate)
+  if (level === 0) return { level: 0, since: null }
+  // Lit by the window's first throw: maybe it was burning before that, and
+  // the stored start (written when it was lit) knows.
+  if (!relit && Number.isFinite(started) && started <= since) since = started
+  return { level, since }
+}
+
+export const fireLevel = (list, now) => fireState(list, now).level
+
+export function watchFire(db, cb) {
+  return db.watch('fire', (fire) => cb(fire || {}))
+}
+
+// Throws a cardboard box ('box') or a bucket of water ('water') on the fire
+// (you must be at the fire). The rules refuse it within THROW_COOLDOWN_MS of
+// your last throw. `lighting`: the fire is out, so this box starts it (and
+// records when).
+export function throwOnFire(db, what = 'box', lighting = false) {
+  const key = db.newKey('fire/throws')
+  const water = what === 'water'
+  return db.update({
+    [`fire/throws/${key}`]: water ? { at: db.TIMESTAMP, by: db.uid, water: true } : { at: db.TIMESTAMP, by: db.uid },
+    [`fire/last/${db.uid}`]: db.TIMESTAMP,
+    ...(lighting && !water ? { 'fire/started': db.TIMESTAMP } : {})
+  })
+}
+
+// Removes throws (and cooldown stamps) too old to matter. Errors don't matter.
+export function sweepFire(db, fire) {
+  const old = db.serverNow() - FIRE_KEEP_MS - 60 * 1000
+  const updates = {}
+  for (const [key, t] of Object.entries(fire?.throws || {})) if (t && t.at < old) updates[`fire/throws/${key}`] = null
+  for (const [uid, at] of Object.entries(fire?.last || {})) if (typeof at === 'number' && at < old) updates[`fire/last/${uid}`] = null
+  if (Object.keys(updates).length) db.update(updates).catch(() => {})
 }
 
 // A spot on a ring around the fire, inside the bounds, as far from the
@@ -86,6 +176,13 @@ export async function join(db, { name, look }, at = spawnPoint()) {
 
   return {
     state,
+    // Shows (or stops showing) what he carries over his head, for everyone:
+    // 'box', 'water' (a bucket), or nothing (null).
+    carry(what) {
+      if (what) state.carry = what
+      else delete state.carry
+      return db.update({ [`${path}/carry`]: what || null }).catch(() => {})
+    },
     move(x, z) {
       if (!inBounds(x, z)) return
       state.x = round(x)

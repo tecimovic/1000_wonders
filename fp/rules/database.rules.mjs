@@ -6,7 +6,7 @@
 // Firebase gotcha (learned in Zigbee Wars): a type error fails the WHOLE
 // expression, even the other side of an ||, hence the isNumber() guards.
 
-import { X_MAX, Z_MIN, Z_MAX, NAME_MAX, STALE_MS } from '../src/config.js'
+import { X_MAX, Z_MIN, Z_MAX, NAME_MAX, STALE_MS, FIRE_KEEP_MS, THROW_COOLDOWN_MS } from '../src/config.js'
 import { FACES, SKINS, HAIRS, PATTERNS } from '../src/looks.js'
 
 const str = (min, max) =>
@@ -44,9 +44,49 @@ export function buildRules() {
           x: { '.validate': num(-X_MAX, X_MAX) },
           z: { '.validate': num(Z_MIN, Z_MAX) },
           seen: { '.validate': 'newData.isNumber() && newData.val() === now' },
+          carry: { '.validate': "newData.isString() && (newData.val() === 'box' || newData.val() === 'water')" },
           $other: no
         }
+      },
+      fire: {
+        '.read': 'auth != null',
+        throws: {
+          $key: {
+            // A new throw: by a man at the fire, together with his cooldown
+            // stamp (fire/last, whose rule enforces the cooldown). Or the
+            // removal of one too old to matter.
+            '.write': `auth != null && ((!data.exists() && newData.exists() && root.child('men').child(auth.uid).exists() && ` +
+              `newData.parent().parent().child('last').child(auth.uid).val() === now) || ` +
+              `(!newData.exists() && ${old("data.child('at')")}))`,
+            '.validate': "newData.hasChildren(['at', 'by'])",
+            at: { '.validate': 'newData.isNumber() && newData.val() === now' },
+            by: { '.validate': 'newData.isString() && newData.val() === auth.uid' },
+            water: { '.validate': 'newData.isBoolean() && newData.val() === true' },
+            $other: no
+          }
+        },
+        last: {
+          $uid: {
+            // Your own, at most once per THROW_COOLDOWN_MS; or removing one
+            // too old to matter.
+            '.write': `auth != null && ((auth.uid === $uid && newData.exists() && (!data.exists() || ` +
+              `(data.isNumber() && data.val() <= now - ${THROW_COOLDOWN_MS}))) || (!newData.exists() && ${old('data')}))`,
+            '.validate': 'newData.isNumber() && newData.val() === now'
+          }
+        },
+        // When the fire was lit: written only together with a throw (your
+        // cooldown stamp, written === now), at the server's time.
+        started: {
+          '.write': "auth != null && newData.parent().child('last').child(auth.uid).val() === now",
+          '.validate': 'newData.isNumber() && newData.val() === now'
+        },
+        $other: no
       }
     }
   }
+}
+
+// `d` (a rules expression for a stored time) is older than the fire window.
+function old(d) {
+  return `${d}.isNumber() && ${d}.val() < now - ${FIRE_KEEP_MS + 60 * 1000}`
 }

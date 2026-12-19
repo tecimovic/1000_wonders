@@ -2,16 +2,25 @@
 // and the men, seen from a fixed 80's-style third-person camera. Rendered at
 // SCREEN_W × SCREEN_H and scaled up, pixelated, by CSS. Plain JS, no Vue.
 //
-//   const scene = createScene(canvas, labels, { onMove(x, z), onPop(strength) })
+//   const scene = createScene(canvas, labels, hooks)
 //     canvas: the low-res picture; labels: a canvas laid over it at full
 //     screen resolution, for crisp names and mumbles
+//     hooks: { onMove(x, z), onPop(strength), onWhoosh(), onHiss(),
+//              onCarry('box' | 'water' | null),
+//              onThrow('box' | 'water') → Promise (rejects if it was refused) }
 //   scene.setMen(map, myUid)     men from the database (Map uid → man)
+//   scene.setFire(fire, now)     the fire/ data, and the server clock (a function)
 //   scene.setMe({ x, z } | null) start walking yourself (or stop: spectator)
 //   scene.keys                   a Set of held directions: 'up' 'down' 'left' 'right'
-//   scene.walkTo(sx, sy)         click-to-walk, in screen pixels of the canvas
+//   scene.walkTo(sx, sy)         click: walk there, or fetch cardboard / water
+//   scene.clickableAt(sx, sy)    'box' (the cardboard stack), 'water' (the pool) or null
+//   scene.fire()                 the fire now: { level (0..FIRE_MAX), since (server ms, or null) }
 //   scene.destroy()
-import { SCREEN_W, SCREEN_H, HORIZON_Y, MAN_HEIGHT, WALK_SPEED, PIT_RADIUS, X_MAX, Z_MIN, Z_MAX } from './config.js'
-import { project, unproject, step, clampToWorld, CAMERA_Z } from './world.js'
+import {
+  SCREEN_W, SCREEN_H, HORIZON_Y, MAN_HEIGHT, WALK_SPEED, PIT_RADIUS, X_MAX, Z_MIN, Z_MAX, FIRE_MAX, FLAME_MAX_HEIGHT
+} from './config.js'
+import { project, unproject, step, clampToWorld, CAMERA_Z, KEEP_OUT } from './world.js'
+import { throwList, fireState } from './pit.js'
 import { manSprite, SPRITE_W, SPRITE_H } from './man.js'
 
 // Things the men mumble, now and then. Local only: everybody hears different ones.
@@ -21,6 +30,32 @@ const GRUMBLES = [
   'Nice fire.', 'Is that rain?', 'Mm.', 'My ex took the dog.', 'Pass the... nah.',
   'The lawn needs mowing.', 'Same as last year.', 'Long week.', 'Whatever.'
 ]
+// ...when there's no fire at all...
+const COLD = ["It's out.", 'Cold.', 'Somebody get cardboard.', 'Who let it die?', 'Typical.', 'Brr.']
+// ...and when it's big and dangerous.
+const HOT = ['Bit much?', 'My eyebrows!', "Now THAT's a fire.", 'Call the fire dept?', 'Warm, at least.', 'Is the fence OK?']
+
+// The cardboard stack (and where a man stands to pick up a box).
+// Front left, in plain view (it's the one thing you can click).
+const BOXES = { x: -3.4, z: -1.5 }
+const PICKUP = { x: -2.5, z: -1.2 }
+const BOX_PILE = [
+  { dx: -0.42, y: 0, w: 0.78, h: 0.58, d: 0.6 }, { dx: 0.42, y: 0, w: 0.7, h: 0.64, d: 0.6 },
+  { dx: -0.1, y: 0.58, w: 0.75, h: 0.5, d: 0.55 }, { dx: 0.5, y: 0.64, w: 0.5, h: 0.38, d: 0.5 },
+  { dx: -0.35, y: 1.08, w: 0.55, h: 0.42, d: 0.5 }
+]
+const CARDBOARD = [196, 150, 86]
+// The kiddie pool: where the water comes from (and where a man stands to fill his bucket).
+const POOL = { x: 5.3, z: 1.2, r: 0.9 }
+const WATER_PICKUP = { x: 4.15, z: 0.85 }
+const PICKUPS = { box: PICKUP, water: WATER_PICKUP }
+const BUCKET = [150, 160, 172]
+const WATER = [90, 160, 235]
+// Said by somebody else when the fire gets doused.
+const DOUSED = ['Hey!', 'Why?!', 'Who did that?!', 'Oh, come on.', 'Typical.']
+const TAPE = [222, 200, 140]
+// How long a thrown box flies (s).
+const ARC_S = 0.75
 
 // A small deterministic random for the scenery.
 function rng(seed) {
@@ -51,6 +86,16 @@ export function createScene(canvas, labels, hooks = {}) {
   const flames = []
   const sparks = []
   const smoke = []
+  const arcs = [] // boxes flying into the fire
+  let throws = [] // well-formed throws, oldest first
+  let seenThrows = null // keys already known (null until the first load)
+  let started = null // fire/started: when it was last lit
+  let serverNow = () => Date.now()
+  let heat = 0 // the fire as drawn, 0..1 (eases toward level / FIRE_MAX)
+  let boost = 0 // a burst of flames after a box lands
+  let boxesRect = null // the stack's bounding box on screen
+  let poolRect = null // the pool's
+  let douse = 0 // the fire choking after a bucket of water lands
   let nextPop = 0
   let nextGrumble = 3
   let flicker = 1
@@ -64,20 +109,122 @@ export function createScene(canvas, labels, hooks = {}) {
     for (const id of shown.keys()) if (!men.has(id)) shown.delete(id)
     for (const [id, m] of men) {
       const s = shown.get(id)
-      if (s) Object.assign(s, { name: m.name, look: m.look, tx: m.x, tz: m.z })
-      else shown.set(id, { name: m.name, look: m.look, tx: m.x, tz: m.z, x: m.x, z: m.z, walk: 0, moving: false, dx: 0, dz: 0, say: null, sayUntil: 0 })
+      const carry = m.carry === 'box' || m.carry === 'water' ? m.carry : null
+      if (s) Object.assign(s, { name: m.name, look: m.look, tx: m.x, tz: m.z, carry })
+      else shown.set(id, { name: m.name, look: m.look, tx: m.x, tz: m.z, x: m.x, z: m.z, carry, walk: 0, moving: false, dx: 0, dz: 0, say: null, sayUntil: 0 })
     }
   }
 
+  // New throws (after the first load) send a box flying from the thrower.
+  function setFire(fire, now) {
+    serverNow = now
+    throws = throwList(fire.throws)
+    started = typeof fire.started === 'number' ? fire.started : null
+    if (!seenThrows) {
+      seenThrows = new Set(throws.map((t) => t.key))
+      return
+    }
+    for (const t of throws) {
+      if (seenThrows.has(t.key)) continue
+      seenThrows.add(t.key)
+      if (serverNow() - t.at > 8000) continue
+      const s = shown.get(t.by)
+      const from = t.by === myUid && me ? me : s || BOXES
+      arcs.push({ fx: from.x, fz: from.z, t: 0, water: t.water, by: t.by })
+      if (s) s.carry = null
+    }
+  }
+
+  const fireNow = () => fireState(throws, serverNow(), started)
+  const level = () => fireNow().level
+
   function setMe(pos) {
-    me = pos ? { x: pos.x, z: pos.z, target: null } : null
+    me = pos ? { x: pos.x, z: pos.z, path: [], job: null, carry: null, hop: 0 } : null
     keys.clear()
   }
 
+  // A path from (x, z) to t that goes around the fire pit, not through it.
+  function plan(x, z, t, depth = 0) {
+    const ex = t.x - x
+    const ez = t.z - z
+    const len2 = ex * ex + ez * ez || 1
+    const u = Math.max(0, Math.min(1, -(x * ex + z * ez) / len2))
+    const cx = x + u * ex
+    const cz = z + u * ez
+    const r = Math.hypot(cx, cz)
+    if (r >= KEEP_OUT + 0.15 || depth > 2) return [t]
+    let nx = r > 1e-3 ? cx / r : -ez / Math.sqrt(len2)
+    let nz = r > 1e-3 ? cz / r : ex / Math.sqrt(len2)
+    const w = clampToWorld(nx * (KEEP_OUT + 0.9), nz * (KEEP_OUT + 0.9))
+    return [...plan(x, z, w, depth + 1), ...plan(w.x, w.z, t, depth + 1)]
+  }
+  const goTo = (t) => (me.path = plan(me.x, me.z, t))
+
+  const inRect = (r, sx, sy) => r && sx >= r.x0 - 2 && sx <= r.x1 + 2 && sy >= r.y0 - 2 && sy <= r.y1 + 2
+  const clickableAt = (sx, sy) => (inRect(boxesRect, sx, sy) ? 'box' : inRect(poolRect, sx, sy) ? 'water' : null)
+
   function walkTo(sx, sy) {
     if (!me) return
+    const what = clickableAt(sx, sy)
+    if (what) {
+      if (me.job?.kind === what) return
+      cancelJob()
+      startJob(what)
+      return
+    }
+    cancelJob()
     const g = unproject(sx, sy)
-    if (g) me.target = clampToWorld(g.x, g.z)
+    if (g) goTo(clampToWorld(g.x, g.z))
+  }
+
+  // ── Errands: fetch a box (or a bucket of water), carry it over, throw it in
+  function startJob(kind) {
+    me.job = { kind, phase: 'fetch', t: 0, tries: 0 }
+    goTo(PICKUPS[kind])
+  }
+  function cancelJob() {
+    if (!me?.job) return
+    me.job = null
+    setCarry(null)
+  }
+  function setCarry(what) {
+    if (me.carry === what) return
+    me.carry = what
+    hooks.onCarry?.(what)
+  }
+  function say(s, text) {
+    if (!s) return
+    s.say = text
+    s.sayUntil = time + 3
+  }
+
+  function updateJob(dt) {
+    const job = me.job
+    if (!job || me.path.length) return
+    if (job.phase === 'fetch') {
+      const at = PICKUPS[job.kind]
+      if (Math.hypot(me.x - at.x, me.z - at.z) > 0.6) {
+        if (++job.tries > 2) return cancelJob()
+        return goTo(at)
+      }
+      job.phase = 'pickup'
+      job.t = 0.45
+    } else if (job.phase === 'pickup') {
+      if ((job.t -= dt) > 0) return
+      setCarry(job.kind)
+      job.phase = 'deliver'
+      const r = Math.hypot(me.x, me.z) || 1
+      goTo({ x: (me.x / r) * (KEEP_OUT + 0.25), z: (me.z / r) * (KEEP_OUT + 0.25) })
+    } else if (job.phase === 'deliver') {
+      job.phase = 'throw'
+      job.t = 0.35
+      me.hop = time
+      setCarry(null)
+      Promise.resolve(hooks.onThrow?.(job.kind))
+        .catch(() => say(shown.get(myUid), job.kind === 'water' ? 'The bucket leaks. Typical.' : 'Damp cardboard. Typical.'))
+    } else if (job.phase === 'throw') {
+      if ((job.t -= dt) <= 0) me.job = null
+    }
   }
 
   function updateMe(dt) {
@@ -88,17 +235,23 @@ export function createScene(canvas, labels, hooks = {}) {
     if (keys.has('right')) vx += 1
     if (keys.has('up')) vz += 1
     if (keys.has('down')) vz -= 1
-    if (vx || vz) me.target = null
-    else if (me.target) {
-      vx = me.target.x - me.x
-      vz = me.target.z - me.z
-      if (Math.hypot(vx, vz) < 0.08) { me.target = null; vx = vz = 0 }
+    if (vx || vz) {
+      me.path = []
+      cancelJob()
+    } else {
+      while (me.path.length && Math.hypot(me.path[0].x - me.x, me.path[0].z - me.z) < 0.08) me.path.shift()
+      if (me.path.length) {
+        vx = me.path[0].x - me.x
+        vz = me.path[0].z - me.z
+      }
     }
+    updateJob(dt)
     const len = Math.hypot(vx, vz)
     if (!len) return
-    const dist = Math.min(WALK_SPEED * dt, me.target ? len : Infinity)
+    const target = !keys.size && me.path.length
+    const dist = Math.min(WALK_SPEED * dt, target ? len : Infinity)
     const n = step(me.x, me.z, (vx / len) * dist, (vz / len) * dist)
-    if (me.target && Math.hypot(n.x - me.x, n.z - me.z) < dist * 0.05) me.target = null // stuck on the ring
+    if (target && Math.hypot(n.x - me.x, n.z - me.z) < dist * 0.05) me.path = [] // stuck on the ring
     me.x = n.x
     me.z = n.z
     hooks.onMove?.(me.x, me.z)
@@ -132,7 +285,8 @@ export function createScene(canvas, labels, hooks = {}) {
       nextGrumble = 5 + Math.random() * 9
       const list = [...shown.values()]
       const s = list[Math.floor(Math.random() * list.length)]
-      s.say = GRUMBLES[Math.floor(Math.random() * GRUMBLES.length)]
+      const pool = heat === 0 && Math.random() < 0.6 ? COLD : heat > 0.8 && Math.random() < 0.6 ? HOT : GRUMBLES
+      s.say = pool[Math.floor(Math.random() * pool.length)]
       s.sayUntil = time + 3.2
     }
   }
@@ -146,35 +300,109 @@ export function createScene(canvas, labels, hooks = {}) {
   }
 
   // ── Fire ─────────────────────────────────────────────────────────────────
+  // The fire follows its level: 0 is no fire at all; FIRE_MAX is flames
+  // FLAME_MAX_HEIGHT tall, a wide base, lots of sparks and smoke.
   function updateFire(dt) {
+    const f = level() / FIRE_MAX
+    heat += (f - heat) * Math.min(1, dt * 1.5)
+    if (f === 0 && heat < 0.004) heat = 0
+    boost = Math.max(0, boost - dt / 1.5)
+    douse = Math.max(0, douse - dt / 2)
     flicker = lerp(flicker, 0.85 + Math.random() * 0.3, 0.25)
-    for (let i = 0; i < 140 * dt; i++) {
-      const a = Math.random() * Math.PI * 2
-      const r = Math.sqrt(Math.random()) * 0.45
-      const life = 0.45 + Math.random() * 0.55
-      flames.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, y: 0.15, vy: 0.9 + Math.random() * 0.8 * (1 - r), life, age: 0, size: 0.2 + Math.random() * 0.14, ph: Math.random() * 6 })
+    if (heat > 0) {
+      const H = 0.3 + (FLAME_MAX_HEIGHT - 0.3) * heat
+      const base = 0.18 + 0.8 * heat
+      const rate = (40 + 560 * heat) * (1 + boost * 2) * (1 - 0.85 * douse)
+      for (let i = 0; i < rate * dt; i++) {
+        const a = Math.random() * Math.PI * 2
+        const rr = Math.sqrt(Math.random())
+        const life = 0.45 + Math.random() * 0.55
+        const tall = H * (1 + boost * 0.5) * (1 - rr * 0.55) * (0.6 + Math.random() * 0.5)
+        flames.push({ x: Math.cos(a) * rr * base, z: Math.sin(a) * rr * base, y: 0.12, vy: tall / life, life, age: 0, size: (0.16 + 0.24 * heat) * (1 + Math.random() * 0.6), ph: Math.random() * 6 })
+      }
+      if (Math.random() < (1 + 9 * heat) * dt)
+        smoke.push({ x: (Math.random() - 0.5) * base, z: (Math.random() - 0.5) * base, y: H * 0.85, age: 0, life: 4 + Math.random() * 2, drift: 0.1 + Math.random() * 0.2, big: 0.6 + heat })
+      nextPop -= dt
+      if (nextPop <= 0) {
+        nextPop = (0.08 + Math.random() ** 2 * 1.1) / (0.4 + heat * 1.4)
+        const strength = Math.random() * (0.4 + 0.6 * heat)
+        hooks.onPop?.(strength)
+        sparkBurst(1 + Math.floor(strength * 8), 0.6 + heat)
+      }
     }
-    if (Math.random() < 6 * dt) smoke.push({ x: (Math.random() - 0.5) * 0.4, z: (Math.random() - 0.5) * 0.4, y: 1.3, age: 0, life: 4 + Math.random() * 2, drift: 0.1 + Math.random() * 0.2 })
-    nextPop -= dt
-    if (nextPop <= 0) {
-      nextPop = 0.08 + Math.random() ** 2 * 1.1
-      const strength = Math.random()
-      hooks.onPop?.(strength)
-      const n = 1 + Math.floor(strength * 8)
-      for (let i = 0; i < n; i++)
-        sparks.push({ x: (Math.random() - 0.5) * 0.6, z: (Math.random() - 0.5) * 0.6, y: 0.3, vx: (Math.random() - 0.5) * 1.6, vz: (Math.random() - 0.5) * 1.2, vy: 1.5 + Math.random() * 2.5 * (0.5 + strength), age: 0, life: 0.8 + Math.random() * 1.4 })
+    for (let i = arcs.length - 1; i >= 0; i--) {
+      const a = arcs[i]
+      a.t += dt
+      if (a.t < ARC_S) continue
+      arcs.splice(i, 1)
+      if (a.water) {
+        // Splash: the flames choke, and a cloud of steam goes up (hiss).
+        douse = 1
+        if (heat > 0) {
+          for (let j = 0; j < 14; j++)
+            smoke.push({ x: (Math.random() - 0.5) * 1.2, z: (Math.random() - 0.5) * 0.8, y: 0.3 + Math.random() * 0.8, age: 0, life: 1.5 + Math.random() * 1.5, drift: (Math.random() - 0.5) * 0.6, big: 0.6 + Math.random() * 0.8, steam: true })
+          hooks.onHiss?.()
+        }
+        const others = [...shown.entries()].filter(([id]) => id !== a.by)
+        if (others.length && heat > 0) say(others[Math.floor(Math.random() * others.length)][1], DOUSED[Math.floor(Math.random() * DOUSED.length)])
+      } else {
+        boost = 1
+        sparkBurst(28, 1.6)
+        hooks.onPop?.(1)
+        hooks.onWhoosh?.()
+      }
     }
-    const age = (list, f) => {
+    const age = (list, fn) => {
       for (let i = list.length - 1; i >= 0; i--) {
         const p = list[i]
         p.age += dt
         if (p.age >= p.life) list.splice(i, 1)
-        else f(p)
+        else fn(p)
       }
     }
     age(flames, (p) => { p.y += p.vy * dt; p.x += Math.sin(time * 9 + p.ph) * 0.15 * dt - p.x * 0.8 * dt; p.z -= p.z * 0.8 * dt })
     age(sparks, (p) => { p.y += p.vy * dt; p.vy *= 1 - 0.6 * dt; p.x += p.vx * dt; p.z += p.vz * dt; p.vx += (Math.random() - 0.5) * 3 * dt })
     age(smoke, (p) => { p.y += 0.45 * dt; p.x += p.drift * dt })
+  }
+
+  function sparkBurst(n, power) {
+    for (let i = 0; i < n; i++)
+      sparks.push({ x: (Math.random() - 0.5) * 0.6, z: (Math.random() - 0.5) * 0.6, y: 0.3, vx: (Math.random() - 0.5) * 1.6, vz: (Math.random() - 0.5) * 1.2, vy: (1.5 + Math.random() * 2.5) * power, age: 0, life: 0.8 + Math.random() * 1.4 })
+  }
+
+  // A thrown box (or splash of water), in flight: from over the thrower's
+  // head into the fire.
+  function drawArcs() {
+    for (const a of arcs) {
+      const u = a.t / ARC_S
+      const x = lerp(a.fx, 0, u)
+      const z = lerp(a.fz, 0, u)
+      const y = lerp(MAN_HEIGHT + 0.2, 0.4, u) + 1.4 * 4 * u * (1 - u)
+      const q = project(x, y, z)
+      if (a.water) {
+        // A chunky blob of water, stretching out, with a few drops behind.
+        const r = 0.18 * q.k
+        for (let j = 0; j < 7; j++) {
+          const back = j * 0.035
+          const ub = Math.max(0, u - back)
+          const qb = project(lerp(a.fx, 0, ub), lerp(MAN_HEIGHT + 0.2, 0.4, ub) + 1.4 * 4 * ub * (1 - ub) + Math.sin(j * 2.3) * 0.08, lerp(a.fz, 0, ub))
+          const sz = Math.max(1, Math.round((j ? r * (1 - j / 8) : r * 1.6) * (0.8 + 0.4 * u)))
+          ctx.fillStyle = shadeRgb(j % 2 ? [150, 200, 250] : WATER, 0.6 + light(x, z) * 0.5)
+          ctx.fillRect(Math.round(qb.sx - sz / 2), Math.round(qb.sy - sz / 2), sz, sz)
+        }
+        continue
+      }
+      const w = 0.5 * q.k
+      const h = 0.36 * q.k
+      ctx.save()
+      ctx.translate(Math.round(q.sx), Math.round(q.sy))
+      ctx.rotate(Math.round(u * 8) * (Math.PI / 4)) // tumbling, in chunky steps
+      ctx.fillStyle = shadeRgb(CARDBOARD, 0.5 + light(x, z) * 0.6)
+      ctx.fillRect(Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h))
+      ctx.fillStyle = shadeRgb(TAPE, 0.5 + light(x, z) * 0.6)
+      ctx.fillRect(Math.round(-w / 2), -1, Math.round(w), Math.max(1, Math.round(h / 6)))
+      ctx.restore()
+    }
   }
 
   const FIRE_COLORS = ['#fff6c8', '#ffe066', '#ffb02e', '#ff7a1a', '#e0420f', '#a0220c', '#4a1410']
@@ -185,12 +413,15 @@ export function createScene(canvas, labels, hooks = {}) {
     for (const s of stones) if (s.z >= 0) drawStone(s)
     // Ash bed and embers.
     const ry = project(0, 0, -PIT_RADIUS * 0.85).sy - c.sy
-    ctx.fillStyle = '#1a100c'
+    ctx.fillStyle = heat > 0 ? '#1a100c' : '#24201e' // cold grey ash when it's out
     ellipse(c.sx, c.sy, PIT_RADIUS * 0.85 * c.k, ry)
-    ctx.fillStyle = `rgba(255,80,20,${0.35 * flicker})`
-    ellipse(c.sx, c.sy, PIT_RADIUS * 0.5 * c.k, ry * 0.55)
+    if (heat > 0) {
+      ctx.fillStyle = `rgba(255,80,20,${0.35 * Math.sqrt(heat) * flicker})`
+      ellipse(c.sx, c.sy, PIT_RADIUS * (0.3 + 0.4 * heat) * c.k, ry * (0.35 + 0.4 * heat))
+    }
     const er = rng(7)
-    for (let i = 0; i < 26; i++) {
+    const embers = Math.round(26 * Math.min(1, heat * 3))
+    for (let i = 0; i < embers; i++) {
       const a = er() * Math.PI * 2
       const r = Math.sqrt(er()) * 0.75
       const e = project(Math.cos(a) * r, 0.02, Math.sin(a) * r)
@@ -216,7 +447,7 @@ export function createScene(canvas, labels, hooks = {}) {
       const q = project(p.x, p.y, p.z)
       const size = Math.max(1, Math.round(p.size * (1 - t * 0.7) * q.k))
       ctx.fillStyle = FIRE_COLORS[Math.min(FIRE_COLORS.length - 1, Math.floor(t * FIRE_COLORS.length))]
-      ctx.globalAlpha = 0.55
+      ctx.globalAlpha = 0.55 - 0.3 * heat // a big fire would otherwise burn white
       ctx.fillRect(Math.round(q.sx - size / 2), Math.round(q.sy - size / 2), size, size)
     }
     ctx.globalAlpha = 1
@@ -234,8 +465,8 @@ export function createScene(canvas, labels, hooks = {}) {
     for (const p of smoke) {
       const t = p.age / p.life
       const q = project(p.x, p.y, p.z)
-      const size = Math.round((0.3 + t * 1.1) * q.k)
-      ctx.fillStyle = `rgba(110,100,120,${0.16 * (1 - t)})`
+      const size = Math.round((0.3 + t * 1.1) * p.big * q.k)
+      ctx.fillStyle = p.steam ? `rgba(225,228,235,${0.4 * (1 - t)})` : `rgba(110,100,120,${0.16 * (1 - t)})`
       ctx.fillRect(Math.round(q.sx - size / 2), Math.round(q.sy - size / 2), size, size)
     }
   }
@@ -247,16 +478,19 @@ export function createScene(canvas, labels, hooks = {}) {
     ctx.fillStyle = s.color
     ctx.fillRect(Math.round(q.sx - w / 2), Math.round(q.sy - h), w, h)
     // Lit by the fire on the side that faces it.
-    ctx.fillStyle = `rgba(255,140,60,${(s.z >= 0 ? 0.15 : 0.35) * flicker})`
+    ctx.fillStyle = `rgba(255,140,60,${(s.z >= 0 ? 0.15 : 0.35) * Math.sqrt(heat) * flicker})`
     ctx.fillRect(Math.round(q.sx - w / 2), Math.round(q.sy - h), w, Math.max(1, Math.round(h / 3)))
     ctx.fillStyle = 'rgba(0,0,0,0.35)'
     ctx.fillRect(Math.round(q.sx - w / 2), Math.round(q.sy - 1), w, 1)
   }
 
   // ── Scenery ──────────────────────────────────────────────────────────────
+  // How lit a spot is: by the fire (brighter and farther the bigger it is);
+  // with no fire, only the neighbors' windows and the moon.
   function light(x, z) {
+    if (heat <= 0) return 0.2
     const d = Math.hypot(x, z)
-    return Math.max(0.18, Math.min(1, 1.25 - d / 6.5)) * flicker
+    return Math.max(0.2, Math.min(1, Math.sqrt(heat) * 1.15 * (1.25 - d / (3.5 + 6 * heat)) * flicker))
   }
 
   function drawProp(p) {
@@ -264,7 +498,41 @@ export function createScene(canvas, labels, hooks = {}) {
     const L = light(p.x, p.z)
     const col = (rgb, base = 0.45, gain = 0.7) => shadeRgb(rgb, base + L * gain)
     const R = (x0, y0, x1, y1) => ctx.fillRect(Math.round(x0), Math.round(y0), Math.max(1, Math.round(x1 - x0)), Math.max(1, Math.round(y1 - y0)))
-    if (p.type === 'house') {
+    if (p.type === 'boxes') {
+      // The cardboard stack: click it to feed the fire. Its screen box is
+      // remembered for clicks.
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+      for (const b of BOX_PILE) {
+        const bx = p.x + b.dx
+        const f0 = project(bx - b.w / 2, b.y, p.z - b.d / 2)
+        const f1 = project(bx + b.w / 2, b.y + b.h, p.z - b.d / 2)
+        const k0 = project(bx - b.w / 2, b.y + b.h, p.z + b.d / 2)
+        const k1 = project(bx + b.w / 2, b.y + b.h, p.z + b.d / 2)
+        // Bright even without a fire (the porch light is on it).
+        ctx.fillStyle = col(CARDBOARD, 0.8, 0.3) // the front
+        R(f0.sx, f1.sy, f1.sx, f0.sy)
+        ctx.fillStyle = col([226, 186, 120], 0.8, 0.3) // the top
+        ctx.beginPath()
+        ctx.moveTo(Math.round(f0.sx), Math.round(f1.sy))
+        ctx.lineTo(Math.round(f1.sx), Math.round(f1.sy))
+        ctx.lineTo(Math.round(k1.sx), Math.round(k1.sy))
+        ctx.lineTo(Math.round(k0.sx), Math.round(k0.sy))
+        ctx.fill()
+        ctx.fillStyle = col(TAPE, 0.8, 0.3)
+        const mid = (f0.sx + f1.sx) / 2
+        R(mid - 0.04 * f0.k, f1.sy, mid + 0.04 * f0.k, f1.sy + (f0.sy - f1.sy) * 0.35)
+        ctx.fillStyle = col([110, 80, 44], 0.8, 0.3) // a scribbled "STUFF"
+        R(f0.sx + 0.08 * f0.k, f1.sy + (f0.sy - f1.sy) * 0.55, f0.sx + 0.25 * f0.k, f1.sy + (f0.sy - f1.sy) * 0.55 + 1)
+        x0 = Math.min(x0, f0.sx); x1 = Math.max(x1, f1.sx); y0 = Math.min(y0, k0.sy); y1 = Math.max(y1, f0.sy)
+      }
+      boxesRect = { x0, y0, x1, y1 }
+      // A gentle pulsing outline while you could click it.
+      if (me && !me.job) {
+        ctx.strokeStyle = `rgba(255,220,120,${0.35 + 0.3 * Math.sin(time * 3)})`
+        ctx.lineWidth = 1
+        ctx.strokeRect(Math.round(x0) - 1.5, Math.round(y0) - 1.5, Math.round(x1 - x0) + 3, Math.round(y1 - y0) + 3)
+      }
+    } else if (p.type === 'house') {
       // A neighbor's house, beyond the fence. Their lights don't care about our fire.
       const a = project(p.x - p.w / 2, 0, p.z)
       const b = project(p.x + p.w / 2, p.h, p.z)
@@ -381,14 +649,33 @@ export function createScene(canvas, labels, hooks = {}) {
       ctx.fillStyle = col([150, 146, 140], 0.35, 0.75)
       for (let i = 1; i < 4; i++) { const y = b0.sy + ((b1.sy - b0.sy) * i) / 4; R(b0.sx + 1, y, b1.sx - 1, y + 1) }
     } else if (p.type === 'pool') {
-      // A kiddie pool. The water is from August.
+      // A kiddie pool. The water is from August. Click it to fetch a bucket
+      // of water; its screen box is remembered for clicks. Bright even
+      // without a fire, like the cardboard.
       const ry = Math.max(1, (project(p.x, 0, p.z - p.r).sy - project(p.x, 0, p.z + p.r).sy) / 2)
-      ctx.fillStyle = col([60, 120, 200], 0.4, 0.6)
-      ellipse(q.sx, q.sy - 0.15 * q.k, p.r * q.k, ry)
-      ctx.fillStyle = col([30, 70, 90], 0.4, 0.6)
-      ellipse(q.sx, q.sy - 0.15 * q.k, p.r * 0.85 * q.k, ry * 0.75)
-      ctx.fillStyle = col([200, 200, 60], 0.4, 0.6) // a rubber duck, floating face down
+      const cy = q.sy - 0.15 * q.k
+      ctx.fillStyle = col([70, 140, 225], 0.75, 0.3)
+      ellipse(q.sx, cy, p.r * q.k, ry)
+      ctx.fillStyle = col([40, 100, 150], 0.75, 0.3)
+      ellipse(q.sx, cy, p.r * 0.85 * q.k, ry * 0.75)
+      ctx.fillStyle = col([140, 200, 240], 0.75, 0.3) // ripples
+      for (let j = 0; j < 3; j++) {
+        const ph = (time * 0.6 + j / 3) % 1
+        R(q.sx - p.r * 0.6 * q.k * ph, cy - ry * 0.3 + j * 2, q.sx - p.r * 0.6 * q.k * ph + p.r * 0.5 * q.k * (1 - ph), cy - ry * 0.3 + j * 2 + 1)
+      }
+      ctx.fillStyle = col([220, 210, 60], 0.75, 0.3) // a rubber duck, floating face down
       R(q.sx + 0.2 * q.k, q.sy - 0.2 * q.k, q.sx + 0.32 * q.k, q.sy - 0.12 * q.k)
+      ctx.fillStyle = col(BUCKET, 0.75, 0.3) // and the bucket, ready
+      const bk = project(p.x - p.r - 0.25, 0, p.z - 0.3)
+      R(bk.sx - 0.13 * bk.k, bk.sy - 0.3 * bk.k, bk.sx + 0.13 * bk.k, bk.sy)
+      poolRect = { x0: q.sx - p.r * q.k, y0: cy - ry - 2, x1: q.sx + p.r * q.k, y1: cy + ry }
+      if (me && !me.job) {
+        ctx.strokeStyle = `rgba(140,210,255,${0.35 + 0.3 * Math.sin(time * 3 + 1.5)})`
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.ellipse(Math.round(q.sx), Math.round(cy), p.r * q.k + 2, ry + 2, 0, 0, Math.PI * 2)
+        ctx.stroke()
+      }
     } else if (p.type === 'flamingo') {
       const pink = [236, 96, 150]
       ctx.fillStyle = col([30, 30, 30], 0.4, 0.6)
@@ -473,8 +760,9 @@ export function createScene(canvas, labels, hooks = {}) {
     sctx.fillRect(0, 0, SPRITE_W, SPRITE_H)
     sctx.fillStyle = `rgba(255,120,40,${0.18 * L})`
     sctx.fillRect(0, 0, SPRITE_W, SPRITE_H)
+    const hop = id === myUid && me && time - me.hop < 0.35 ? Math.sin(((time - me.hop) / 0.35) * Math.PI) * 0.2 * q.k : 0
     const x = Math.round(q.sx - w / 2)
-    const y = Math.round(q.sy - h)
+    let y = Math.round(q.sy - h - hop)
     if (flip) {
       ctx.save()
       ctx.translate(x + w, y)
@@ -482,6 +770,35 @@ export function createScene(canvas, labels, hooks = {}) {
       ctx.drawImage(scratch, 0, 0, w, h)
       ctx.restore()
     } else ctx.drawImage(scratch, x, y, w, h)
+    // A cardboard box, or a bucket of water, on his head.
+    const carry = id === myUid && me ? me.carry : s.carry
+    if (carry === 'box') {
+      const bw = Math.round(0.55 * q.k)
+      const bh = Math.round(0.4 * q.k)
+      ctx.fillStyle = shadeRgb(CARDBOARD, 0.35 + L * 0.7)
+      ctx.fillRect(Math.round(q.sx - bw / 2), y - bh + 1, bw, bh)
+      ctx.fillStyle = shadeRgb(TAPE, 0.35 + L * 0.7)
+      ctx.fillRect(Math.round(q.sx - bw / 2), y - Math.round(bh / 2), bw, Math.max(1, Math.round(bh / 7)))
+      y -= bh
+    } else if (carry === 'water') {
+      const bw = Math.round(0.4 * q.k)
+      const bh = Math.round(0.36 * q.k)
+      const bx = Math.round(q.sx - bw / 2)
+      ctx.fillStyle = shadeRgb(BUCKET, 0.35 + L * 0.7) // the bucket, narrower at the bottom
+      ctx.fillRect(bx, y - bh + 1, bw, bh)
+      ctx.fillStyle = shadeRgb([100, 108, 118], 0.35 + L * 0.7)
+      ctx.fillRect(bx, y, Math.max(1, Math.round(bw / 6)), 1)
+      ctx.fillRect(bx + bw - Math.max(1, Math.round(bw / 6)), y, Math.max(1, Math.round(bw / 6)), 1)
+      ctx.fillStyle = shadeRgb(WATER, 0.5 + L * 0.5) // sloshing
+      ctx.fillRect(bx, y - bh + 1, bw, Math.max(1, Math.round(bh / 5)))
+      if (Math.sin(time * 9) > 0.6) ctx.fillRect(bx + (Math.sin(time * 5) > 0 ? -1 : bw), y - bh + 2, 1, 1)
+      ctx.strokeStyle = shadeRgb([90, 96, 104], 0.35 + L * 0.7) // the handle
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.arc(Math.round(q.sx), y - bh + 1, Math.max(1, bw / 2), Math.PI, 0)
+      ctx.stroke()
+      y -= bh + Math.round(bw / 2)
+    }
     s.screen = { x: q.sx, y, z: s.z, mine: id === myUid }
   }
 
@@ -502,6 +819,12 @@ export function createScene(canvas, labels, hooks = {}) {
     lctx.textAlign = 'center'
     lctx.textBaseline = 'bottom'
     const placed = []
+    if (me && !me.job) {
+      lctx.font = `${Math.round(fs * 0.8)}px "Press Start 2P", monospace`
+      if (boxesRect) outlined('cardboard', ((boxesRect.x0 + boxesRect.x1) / 2) * k, boxesRect.y0 * k - pad, '#c8a870', dpr)
+      if (poolRect) outlined('water', ((poolRect.x0 + poolRect.x1) / 2) * k, poolRect.y0 * k - pad, '#8cc8f0', dpr)
+      lctx.font = `${fs}px "Press Start 2P", monospace`
+    }
     const list = [...shown.values()].filter((s) => s.screen).sort((a, b) => a.screen.z - b.screen.z)
     for (const s of list) {
       const { mine } = s.screen
@@ -593,10 +916,11 @@ export function createScene(canvas, labels, hooks = {}) {
     ctx.save()
     ctx.translate(c.sx, c.sy)
     ctx.scale(1, sq)
-    const r = 7 * c.k
+    const r = (2.5 + 6.5 * heat) * c.k
+    const b = Math.sqrt(heat) * flicker
     const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, r)
-    grad.addColorStop(0, `rgba(255,130,50,${0.45 * flicker})`)
-    grad.addColorStop(0.35, `rgba(200,80,30,${0.2 * flicker})`)
+    grad.addColorStop(0, `rgba(255,130,50,${0.5 * b})`)
+    grad.addColorStop(0.35, `rgba(200,80,30,${0.22 * b})`)
     grad.addColorStop(1, 'rgba(0,0,0,0)')
     ctx.globalCompositeOperation = 'lighter'
     ctx.fillStyle = grad
@@ -629,7 +953,19 @@ export function createScene(canvas, labels, hooks = {}) {
     for (const [id, s] of shown) items.push({ z: s.z - 0.001, draw: () => drawMan(id, s) })
     items.sort((a, b) => b.z - a.z)
     for (const it of items) it.draw()
+    drawArcs()
     drawSmoke()
+    // A big fire lights up the sky above it.
+    if (heat > 0.3) {
+      const top = project(0, FLAME_MAX_HEIGHT * heat, 0)
+      const g = ctx.createRadialGradient(top.sx, top.sy, 0, top.sx, top.sy, SCREEN_W * 0.45)
+      g.addColorStop(0, `rgba(255,110,30,${0.22 * (heat - 0.3) * flicker})`)
+      g.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.globalCompositeOperation = 'lighter'
+      ctx.fillStyle = g
+      ctx.fillRect(0, 0, SCREEN_W, SCREEN_H)
+      ctx.globalCompositeOperation = 'source-over'
+    }
     drawLabels()
 
     // Darkness creeping in from the edges.
@@ -646,8 +982,11 @@ export function createScene(canvas, labels, hooks = {}) {
   return {
     keys,
     setMen,
+    setFire,
     setMe,
     walkTo,
+    clickableAt,
+    fire: fireNow,
     destroy: () => cancelAnimationFrame(raf)
   }
 }
@@ -694,10 +1033,11 @@ function makeScenery() {
     { type: 'shed', x: -7.4, z: 5.9 },
     { type: 'grill', x: 6.3, z: 4.3 },
     { type: 'chair', x: -4.9, z: 3.7 },
-    { type: 'pool', x: 5.3, z: 1.2, r: 0.9 },
-    { type: 'flamingo', x: -5.2, z: -0.9 },
-    { type: 'flamingo', x: -5.7, z: -0.3, flip: true },
+    { type: 'pool', ...POOL },
+    { type: 'flamingo', x: -6.4, z: 2.3 },
+    { type: 'flamingo', x: -6.9, z: 2.8, flip: true },
     { type: 'gnome', x: 4.6, z: -2.6 },
+    { type: 'boxes', x: BOXES.x, z: BOXES.z },
     { type: 'pole', x: 7.5, z: fence.back + 2.5, h: 9 }
   ]
   // Bushes along the back fence.

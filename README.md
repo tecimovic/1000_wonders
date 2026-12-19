@@ -65,9 +65,13 @@ Vue 3 apps:
   (fence, flamingos, a garden gnome, the neighbor's TV flickering), seen through a
   fixed 80's-style 3-D camera. Join it as a cartoonish, middle-aged, bearded,
   unkempt and miserable man (pick one of 8 faces; the clothes are random),
-  and shuffle around the fire with the arrow keys or a click. That's all you
-  can do. Everyone else at the fire sees you, sighing. Turn the sound on for
-  the crackle. Around Christmas, the same cheesy Santa as in Zigbee Wars
+  and shuffle around the fire with the arrow keys or a click. The fire
+  starts out dead (its level goes from 0 to 1000, and it loses one level a
+  minute), so keep it going: click the stack of cardboard boxes, and your
+  man fetches one, carries it on his head and throws it in (+100). At 1000
+  it's big and dangerous. Too big? Click the kiddie pool, and he throws a
+  bucket of water on it instead (−100, with a hiss and a cloud of steam). The top bar shows how long the fire has been burning. Everyone at the fire shares the same fire and sees
+  everyone's sighs and throws. Turn the sound on for the crackle. Around Christmas, the same cheesy Santa as in Zigbee Wars
   waves from the join screen.
 
 The repo also keeps a few notes and assets about that Minecraft world.

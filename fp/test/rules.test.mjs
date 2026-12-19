@@ -2,7 +2,10 @@
 // against the Firebase Realtime Database emulator. Run: npm run test:fp-rules
 // (it starts the emulator, runs this, and stops it; needs Java).
 import { connectFirebase } from '../src/net/firebaseDb.js'
-import { join, sweepGhosts, X_MAX, Z_MIN, Z_MAX, NAME_MAX, STALE_MS } from '../src/pit.js'
+import {
+  join, sweepGhosts, throwOnFire, throwList, fireLevel, fireState, sweepFire,
+  X_MAX, Z_MIN, Z_MAX, NAME_MAX, STALE_MS, FIRE_MAX, FIRE_STEP, FIRE_DECAY_MS, FIRE_KEEP_MS, THROW_COOLDOWN_MS
+} from '../src/pit.js'
 import { randomLook, FACES, SKINS } from '../src/looks.js'
 
 const NS = 'demo-fp-default-rtdb'
@@ -100,6 +103,80 @@ await denied('A ghost may not be rewritten by others', async () => {
   await owner('men/ghost2', 'PUT', { name: 'Ghost', look: randomLook(), x: 0, z: 3, seen: Date.now() - STALE_MS - 5000 })
   await mallory.update({ 'men/ghost2/name': 'Boo' })
 })
+
+console.log('The fire')
+check(fireLevel([], Date.now()) === 0, 'no throws: no fire')
+{
+  const t0 = 1e12
+  const at = (n, dt = 0) => Array.from({ length: n }, (_, i) => ({ at: t0 + i + dt }))
+  const lvl = fireLevel(at(3), t0 + 2)
+  check(Math.abs(lvl - 3 * FIRE_STEP) < 1, `3 throws: level ${lvl.toFixed(1)}`)
+  check(fireLevel(at(50), t0 + 50) <= FIRE_MAX, 'capped at FIRE_MAX')
+  check(Math.abs(fireLevel(at(50), t0 + 50 + FIRE_DECAY_MS / 2) - FIRE_MAX / 2) < 1, 'a full fire is at half after half the decay time')
+  check(fireLevel(at(50), t0 + 50 + FIRE_DECAY_MS) === 0, 'and out after the whole decay time')
+  const step = FIRE_DECAY_MS / FIRE_MAX // ms to lose 1 point
+  const lit = fireState([{ at: t0 }, { at: t0 + 10 * step }], t0 + 20 * step)
+  check(lit.since === t0, 'burning since the first throw')
+  const relit = fireState([{ at: t0 }, { at: t0 + 200 * step }, { at: t0 + 210 * step }], t0 + 220 * step, t0 - 1)
+  check(relit.since === t0 + 200 * step, 'went out and was lit again: since the relighting (the stored start is older)')
+  const long = fireState([{ at: t0 + FIRE_KEEP_MS - 50 * step }], t0 + FIRE_KEEP_MS, t0 - 3 * FIRE_KEEP_MS)
+  check(long.since === t0 - 3 * FIRE_KEEP_MS, 'burning longer than the kept throws: since the stored start')
+  check(fireState([], t0, t0 - 1000).since === null, 'out: no start')
+  const doused = fireState([{ at: t0 }, { at: t0 + 1 }, { at: t0 + 2, water: true }], t0 + 3)
+  check(Math.abs(doused.level - FIRE_STEP) < 1, `2 boxes and a bucket: ${doused.level.toFixed(1)}`)
+  check(fireState([{ at: t0, water: true }], t0 + 1).level === 0, 'water on no fire: still no fire')
+  const out = fireState([{ at: t0 }, { at: t0 + 1, water: true }, { at: t0 + 2 }], t0 + 3, t0 - 1)
+  check(out.since === t0 + 2, 'put out with water and lit again: since the relighting')
+}
+await allowed('Bob lights the fire (and records when)', () => throwOnFire(bob, 'box', true))
+const started = (await alice.get('fire'))?.started
+check(typeof started === 'number' && Math.abs(started - alice.serverNow()) < 5000, 'the start is recorded, in server time')
+await allowed('Bob carries a box on his head', () => b.carry('box'))
+check((await alice.get('men/bob'))?.carry === 'box', 'Alice sees Bob carrying a box')
+await allowed('Bob carries a bucket', () => b.carry('water'))
+await allowed('Bob puts it down', () => b.carry(null))
+await denied('Bob carries a cat', () => bob.update({ 'men/bob/carry': 'cat' }))
+await denied('Bob throws again right away (cooldown)', () => throwOnFire(bob))
+await allowed(`Alice throws in a box`, () => throwOnFire(alice))
+let list = throwList((await bob.get('fire'))?.throws)
+check(list.length === 2, `2 throws stored (${list.length})`)
+const level = fireLevel(list, bob.serverNow())
+check(level > 2 * FIRE_STEP - 5 && level <= 2 * FIRE_STEP, `level ~ ${2 * FIRE_STEP} (${level.toFixed(1)})`)
+await denied('Nobody (not at the fire) throws a box', async () => throwOnFire(await as('nobody')))
+await denied('Nobody (not at the fire) throws water', async () => throwOnFire(await as('nobody2'), 'water'))
+await denied('Alice throws a box in Bob\'s name', async () => {
+  await new Promise((r) => setTimeout(r, THROW_COOLDOWN_MS + 200))
+  await alice.update({ 'fire/throws/x1': { at: alice.TIMESTAMP, by: 'bob' }, 'fire/last/alice': alice.TIMESTAMP })
+})
+await denied('Alice throws a box from the past', () =>
+  alice.update({ 'fire/throws/x2': { at: Date.now() - 1000, by: 'alice' }, 'fire/last/alice': alice.TIMESTAMP }))
+await denied('Alice throws "water: false" (junk)', () =>
+  alice.update({ 'fire/throws/x5': { at: alice.TIMESTAMP, by: 'alice', water: false }, 'fire/last/alice': alice.TIMESTAMP }))
+await denied('Alice throws without the cooldown stamp', () => alice.update({ 'fire/throws/x3': { at: alice.TIMESTAMP, by: 'alice' } }))
+await denied('Alice throws a box with a hidden payload', () =>
+  alice.update({ 'fire/throws/x4': { at: alice.TIMESTAMP, by: 'alice', x: 1 }, 'fire/last/alice': alice.TIMESTAMP }))
+await denied('Alice resets her cooldown by deleting it', () => alice.update({ 'fire/last/alice': null }))
+await denied('Alice rewrites a throw', () => alice.update({ [`fire/throws/${list[0].key}/at`]: 1 }))
+await denied('Mallory puts out the fire (deletes a fresh throw)', () => mallory.update({ [`fire/throws/${list[0].key}`]: null }))
+await denied('Mallory writes junk into fire/', () => mallory.update({ 'fire/level': 1000 }))
+await denied('Mallory resets the start without a throw', () => mallory.update({ 'fire/started': mallory.TIMESTAMP }))
+await denied('Alice forges an ancient start (with a throw)', async () => {
+  await new Promise((r) => setTimeout(r, THROW_COOLDOWN_MS + 200))
+  await alice.update({ [`fire/throws/${alice.newKey('fire/throws')}`]: { at: alice.TIMESTAMP, by: 'alice' }, 'fire/last/alice': alice.TIMESTAMP, 'fire/started': 1 })
+})
+await owner('fire/throws/ancient', 'PUT', { at: Date.now() - FIRE_KEEP_MS - 120000, by: 'zed' })
+await owner('fire/last/zed', 'PUT', Date.now() - FIRE_KEEP_MS - 120000)
+await allowed('Anyone may sweep throws too old to matter', async () => {
+  sweepFire(mallory, await mallory.get('fire'))
+  await sleep(300)
+})
+check((await owner('fire/throws/ancient')) === null && (await owner('fire/last/zed')) === null, 'the ancient throw is gone')
+check(throwList((await owner('fire'))?.throws).length === 2, 'the fresh throws are still there')
+await allowed('Bob throws a bucket of water', () => throwOnFire(bob, 'water'))
+list = throwList((await bob.get('fire'))?.throws)
+const wet = fireLevel(list, bob.serverNow())
+check(list.some((t) => t.water) && wet > FIRE_STEP - 5 && wet <= FIRE_STEP, `the fire went down to ~${FIRE_STEP} (${wet.toFixed(1)})`)
+await denied('Bob throws water again right away (cooldown)', () => throwOnFire(bob, 'water'))
 
 console.log('Leaving')
 await allowed('Alice leaves', () => a.leave())

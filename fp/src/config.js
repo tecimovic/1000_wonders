@@ -34,5 +34,22 @@ export const STALE_MS = 2 * 60 * 1000
 // Most men drawn at once (a defense against a flooded database).
 export const MAX_SHOWN = 60
 
+// ── The fire ───────────────────────────────────────────────────────────────
+// The fire's level goes from 0 (no fire at all) to FIRE_MAX (big and
+// dangerous). Each cardboard box thrown in adds FIRE_STEP, each bucket of
+// water takes FIRE_STEP away, and the fire loses FIRE_MAX every
+// FIRE_DECAY_MS (one level per minute: a full fire burns 1000 minutes).
+export const FIRE_MAX = 1000
+export const FIRE_STEP = 100
+export const FIRE_DECAY_MS = FIRE_MAX * 60 * 1000
+// How long throws are kept: the level is computed from them, starting from
+// "no fire" this long ago. Two decay times make that practically exact (the
+// fire from before then only matters in very contrived histories).
+export const FIRE_KEEP_MS = 2 * FIRE_DECAY_MS
+// A man may throw at most one box or bucket per this many ms (enforced by the rules).
+export const THROW_COOLDOWN_MS = 3000
+// How tall the flames are at FIRE_MAX, in meters (2/3 of the way up the screen).
+export const FLAME_MAX_HEIGHT = 3.4
+
 // ── Names ──────────────────────────────────────────────────────────────────
 export const NAME_MAX = 24

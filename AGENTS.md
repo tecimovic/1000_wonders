@@ -143,14 +143,17 @@ fp/                 "Virtual Fire Pit": sad men around a fire, online, on its
     App.vue           Top bar, the join card ("character select"), controls.
     components/ManPortrait.vue  One man, big and pixelated.
     components/ChristmasOverlay.vue  zw's seasonal greeting, copied (see below).
-    config.js         THE place for every number (world, camera, network).
+    config.js         THE place for every number (world, camera, network, fire).
     looks.js          The 8 faces, skin/hair/clothes palettes, random looks.
     man.js            Paints a man as a 24×48 pixel sprite (front/side/back,
                       walk frames). Every face option has a painter here.
     world.js          The fixed camera: project/unproject, walking around the pit.
-    scene.js          The picture: sky, ground, props, fire, men, labels.
-    audio.js          The crackle, synthesized with Web Audio.
-    pit.js            Data layout + join/move/leave/ghosts, on the db interface.
+    scene.js          The picture: sky, ground, props, fire, men, labels; also
+                      the errands (fetch, carry, throw a box or a bucket of
+                      water) and what flies into the fire.
+    audio.js          The crackle, the roar, the "whumpf" and the hiss, synthesized.
+    pit.js            Data layout + join/move/carry/leave/ghosts, the fire's
+                      level (fireState), throwOnFire, on the db interface.
     playerName.js     The fpName cookie.
     firebaseConfig.js The Firebase web config (empty = local demo mode).
     net/              connect.js, firebaseDb.js, localDb.js + localWorker.js
@@ -678,10 +681,39 @@ shirt (solid, plaid, stripes or stained), pants and hat. Your name is
 optional (up to 24 characters; without one you're your face's name) and is
 kept in the `fpName` cookie (`Path=/fp/`, one year).
 
-For now, all the men can do is join and **move around**: arrows or WASD, or
-click/tap the ground to walk there. Nobody can walk into the fire (they
-shuffle around the stone ring). Standing still, a man turns to stare into
-the fire. Now and then someone mumbles something ("My back...", "Is it
+The men can join, **move around** (arrows or WASD, or click/tap the ground
+to walk there; nobody walks into the fire, they go around the stone ring;
+standing still, a man turns to stare into the fire), **feed the fire** with
+cardboard and **douse it** with water.
+
+**The fire has a level**, 0 to 1000 (`FIRE_MAX`), shared by everyone at the
+pit and shown as "Fire N" with a gauge in the top bar. It loses one level
+per minute (`FIRE_DECAY_MS` = 1000 minutes for all 1000), so a full fire
+burns for 1000 minutes (about 16.7 hours), and a new pit starts at 0. Under the gauge: "Fire has been burning for N minutes." (or
+"less than a minute", or "The fire is out."), counted from when it was
+last lit, i.e. went from 0 to above 0. The level is what you see: at 0 there's literally no fire (a
+cold log teepee in grey ash, no glow, no crackle; the men grumble "Who let
+it die?"); the flames, the glow on the lawn, the light on the men, the
+sparks, the smoke and the roar all grow with it, and at 1000 the flames are
+`FLAME_MAX_HEIGHT` (3.4 m) tall, reaching about 2/3 of the way up the
+screen, with the sky glowing above ("My eyebrows!"). In the front left of
+the yard is a big, bright **stack of cardboard boxes** (lit as if by the
+porch light even when the fire is out, labeled "cardboard", with a pulsing
+outline while you can click it; the cursor turns into a hand over it). Click it, and your man walks over (around the
+fire), picks up a box, carries it on his head (everyone sees it), walks to
+the fire and throws it in with a little hop: the box tumbles through the
+air (everyone sees that too), lands with a "whumpf" and a burst of sparks
+and flames, and the level goes up by 100 (`FIRE_STEP`). Arrow keys or a
+click elsewhere cancel the errand. **Water** works the same way, the other
+way round: the blue kiddie pool on the right (bright, labeled "water", with a
+pulsing outline and a bucket next to it) is clickable too. Your man walks
+over, fills the bucket, carries it over his head, sloshing (everyone sees
+it), and throws the water on the fire: a blue splash arcs in, the flames
+choke, a cloud of steam goes up with a hiss, someone else grumbles "Who did
+that?!", and the level goes down by 100 (never below 0; water on a dead
+fire does nothing). A man may throw one box or bucket per 3 s
+(`THROW_COOLDOWN_MS`); a refused throw makes him say "Damp cardboard.
+Typical." (or "The bucket leaks. Typical."). Now and then someone mumbles something ("My back...", "Is it
 Monday?"); that's local decoration, every viewer hears different mumbles.
 "Leave" takes your man away; so does closing the tab.
 
@@ -692,7 +724,7 @@ mowed lawn (perspective stripes), wooden fences on three sides, the
 neighbors' houses beyond the back fence (some windows lit, one with a
 flickering TV), a utility pole with sagging wires, a hazy sky with a sad
 moon, bushes, a shed, a cold kettle grill, a plastic lawn chair, a kiddie
-pool, two pink flamingos, a garden gnome (bearded, of course), plus two
+pool (with a rubber duck floating face down), two pink flamingos by the shed, a garden gnome (bearded, of course), plus two
 logs, a stump and beer cans around the fire (all props in `makeScenery()`
 in `scene.js`; none of them block walking). Men are 24×48 sprites scaled by distance (nearest-neighbor), sorted
 far to near, darker the farther they are from the fire. Names and mumbles
@@ -704,7 +736,23 @@ Backend: **its own Firebase project** (not `zigbee-wars`; setup steps in
 `fp/src/firebaseConfig.js` is filled in, it runs in local demo mode: the tabs
 of one browser stand around the same fire (SharedWorker). In dev, `?localdb`
 forces local mode for that tab. Data layout: `men/<uid>` = `{ name, look,
-x, z, seen }` (documented at the top of `fp/src/pit.js`). The rules
+x, z, seen, carry? }` (`carry`: `'box'` or `'water'`), `fire/throws/<key>` =
+`{ at, by, water? }` (a box, or with `water: true` a bucket) and
+`fire/last/<uid>` = his last throw's time, and `fire/started` = when the
+fire was last lit (documented at the top of `fp/src/pit.js`). The level is
+never stored: every browser computes it from the throws (`fireState`: +100
+per box, -100 per bucket, between 0 and 1000, minus one per minute,
+starting from "no fire" `FIRE_KEEP_MS`, two full burn times (2000 minutes),
+ago; one burn time would be slightly wrong for a fire fed non-stop, since
+the fire from before can still matter), so simultaneous
+throws all count and nobody can just set it. Older throws are deleted by
+anyone at the fire (`sweepFire`). The throw that lights a dead fire also
+writes `fire/started` (the rules only allow that together with a throw, at
+the server's time); `fireState` takes the start from the throws when the
+fire went out (burned down or doused) and was lit again within the kept window, and from
+`fire/started` when it has been burning longer than that. A throw must be by a man at the fire,
+stamped with the server's time and his own uid, written together with his
+`fire/last` stamp, whose rule enforces the cooldown. The rules
 (`fp/rules/database.rules.mjs`, generated into `fp/database.rules.json`):
 only you write your own man; every field is checked (name length, look
 indexes and `#rrggbb` colors, position inside the world bounds, `seen` ===
@@ -727,11 +775,17 @@ join (as zw hides it in battles). In dev, `?xmas=1` / `?xmas=0` forces it.
 Zigbee Wars keeps its own copy: change one, and decide whether to change both.
 
 All numbers are in `fp/src/config.js` (world bounds, pit radius, camera,
-walk speed, network timing, name length), and the rules are generated from
+walk speed, network timing, the fire's max, step, decay, cooldown and
+flame height, name length), and the rules are generated from
 them: after changing one, `npm run test:fp-rules`. The tests
 (`fp/test/rules.test.mjs`) cover the honest flow and the attacks (moving or
 removing someone else, walking off the map, forged looks, extra fields,
-forged heartbeats, ghosts). `./deploy` runs them and publishes the rules to
+forged heartbeats, ghosts; throws by outsiders, in someone else's name,
+from the past, without the cooldown stamp, too fast, rewritten or deleted
+while fresh, a forged or throw-less start, junk in a bucket, carrying a
+cat) and the level and start math, water included. In dev, `window.__fpDb` is the database
+connection (for scripted tests, e.g. piling throws up to a full fire in
+local mode). `./deploy` runs them and publishes the rules to
 the project named by `projectId` in `fp/src/firebaseConfig.js` (skipped
 while that's empty), before uploading the site.
 

@@ -4,7 +4,7 @@
 import { initializeApp, deleteApp } from 'firebase/app'
 import { getAuth, signInAnonymously } from 'firebase/auth'
 import {
-  getDatabase, ref, get, set, update, onValue, onDisconnect, serverTimestamp, connectDatabaseEmulator
+  getDatabase, ref, get, set, update, onValue, onDisconnect, push, serverTimestamp, connectDatabaseEmulator
 } from 'firebase/database'
 
 // `emulator` is only for tests (fp/test/): { host, port, uid } connects to the
@@ -42,6 +42,10 @@ export async function connectFirebase(config, emulator = null) {
     },
     watch(path, cb) {
       return onValue(r(path), (snap) => cb(snap.val()))
+    },
+    // A push-style key (time-ordered, unique), made on the client.
+    newKey(path) {
+      return push(r(path)).key
     },
     // Keeps getValue() at `path` while this page is connected and removes it
     // when the connection drops. Re-arms (and rewrites the CURRENT value)

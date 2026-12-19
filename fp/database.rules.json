@@ -44,9 +44,46 @@
         "seen": {
           ".validate": "newData.isNumber() && newData.val() === now"
         },
+        "carry": {
+          ".validate": "newData.isString() && (newData.val() === 'box' || newData.val() === 'water')"
+        },
         "$other": {
           ".validate": false
         }
+      }
+    },
+    "fire": {
+      ".read": "auth != null",
+      "throws": {
+        "$key": {
+          ".write": "auth != null && ((!data.exists() && newData.exists() && root.child('men').child(auth.uid).exists() && newData.parent().parent().child('last').child(auth.uid).val() === now) || (!newData.exists() && data.child('at').isNumber() && data.child('at').val() < now - 120060000))",
+          ".validate": "newData.hasChildren(['at', 'by'])",
+          "at": {
+            ".validate": "newData.isNumber() && newData.val() === now"
+          },
+          "by": {
+            ".validate": "newData.isString() && newData.val() === auth.uid"
+          },
+          "water": {
+            ".validate": "newData.isBoolean() && newData.val() === true"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "last": {
+        "$uid": {
+          ".write": "auth != null && ((auth.uid === $uid && newData.exists() && (!data.exists() || (data.isNumber() && data.val() <= now - 3000))) || (!newData.exists() && data.isNumber() && data.val() < now - 120060000))",
+          ".validate": "newData.isNumber() && newData.val() === now"
+        }
+      },
+      "started": {
+        ".write": "auth != null && newData.parent().child('last').child(auth.uid).val() === now",
+        ".validate": "newData.isNumber() && newData.val() === now"
+      },
+      "$other": {
+        ".validate": false
       }
     }
   }

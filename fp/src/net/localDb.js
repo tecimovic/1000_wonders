@@ -73,6 +73,9 @@ export function connectLocal() {
       queueMicrotask(notify)
       return () => watchers.delete(w)
     },
+    newKey() {
+      return Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+    },
     presence(path, getValue) {
       call({ op: 'update', updates: { [path]: getValue() } })
       onLeave.set(path, null)
