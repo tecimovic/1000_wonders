@@ -3,7 +3,7 @@ import { ref, shallowRef, computed, onMounted, onBeforeUnmount } from 'vue'
 import { connect } from './net/connect.js'
 import {
   watchMen, sweepGhosts, join, spawnPoint, cleanName, watchFire, sweepFire, throwOnFire,
-  watchBooze, sweepBooze, drink,
+  watchBooze, sweepBooze, drink, watchStats,
   NAME_MAX, STALE_MS, FIRE_MAX, FIRE_STEP, DRUNK_MAX, DRUNK_STEP
 } from './pit.js'
 import { FACES, randomLook, randomFace, randomClothes } from './looks.js'
@@ -32,6 +32,10 @@ let scene = null
 let stopWatch = null
 let stopFire = null
 let stopBooze = null
+let stopStats = null
+// The all-time counters (stats/ in the database), shown under the top bar.
+const stats = ref(null)
+const fmt = (n) => n.toLocaleString('en-US')
 let sweepTimer = null
 let levelTimer = null
 let lastAll = {}
@@ -144,7 +148,9 @@ onMounted(async () => {
     onHiss: () => soundOn.value && audio.hiss(),
     onCarry: (what) => joined.value?.carry(what),
     onThrow: (what) => throwOnFire(db.value, what, scene.fire().level === 0),
-    onDrink: () => drink(db.value)
+    onDrink: () => drink(db.value),
+    onCigar: () => joined.value?.light(),
+    onGreet: (uid, line) => joined.value?.greet(uid, line)
   })
   levelTimer = setInterval(() => {
     const fire = scene.fire()
@@ -158,12 +164,13 @@ onMounted(async () => {
   window.addEventListener('blur', blur)
   try {
     db.value = await connect()
-    if (import.meta.env.DEV) window.__fpDb = db.value // for scripted tests
+    if (import.meta.env.DEV) { window.__fpDb = db.value; window.__fpScene = scene } // for scripted tests
     stopWatch = watchMen(db.value, (m, all) => {
       men.value = m
       lastAll = all
       scene.setMen(m, db.value.uid)
     })
+    stopStats = watchStats(db.value, (s) => (stats.value = s))
     stopBooze = watchBooze(db.value, (booze) => {
       lastBooze = booze
       scene.setBooze(booze)
@@ -192,6 +199,7 @@ onBeforeUnmount(() => {
   stopWatch?.()
   stopFire?.()
   stopBooze?.()
+  stopStats?.()
   clearInterval(sweepTimer)
   clearInterval(levelTimer)
   window.removeEventListener('keydown', keydown)
@@ -205,7 +213,7 @@ onBeforeUnmount(() => {
   <div class="page">
     <header class="bar">
       <a href="/" class="back">&lt; All apps</a>
-      <h1>Virtual Fire Pit</h1>
+      <h1>Greg's Virtual Fire Pit</h1>
       <div class="meter" :title="fireText" role="meter" :aria-valuenow="fireLevel" aria-valuemin="0" :aria-valuemax="FIRE_MAX" aria-label="Fire level">
         <span>Fire {{ fireLevel }}</span>
         <span class="gauge"><span :style="{ width: firePct + '%' }"></span></span>
@@ -223,6 +231,15 @@ onBeforeUnmount(() => {
         <button v-if="joined" class="small" @click="leave">Leave</button>
       </div>
     </header>
+    <!-- The all-time counters: a strip that belongs to the top bar. -->
+    <div v-if="stats" class="stats" aria-label="All-time statistics">
+      <span><b>{{ fmt(stats.joins) }}</b> joined</span>
+      <span><b>{{ fmt(stats.boxes) }}</b> boxes burned</span>
+      <span><b>{{ fmt(stats.buckets) }}</b> buckets thrown</span>
+      <span><b>{{ fmt(stats.drinks) }}</b> drinks downed</span>
+      <span><b>{{ fmt(stats.cigars) }}</b> cigars smoked</span>
+    </div>
+
 
     <main class="stage">
       <div class="screen">
@@ -258,12 +275,12 @@ onBeforeUnmount(() => {
       </section>
 
       <p v-else class="help">
-        {{ fireText }} Cardboard feeds the fire (+{{ FIRE_STEP }}), water douses it (−{{ FIRE_STEP }}), booze is booze (+{{ DRUNK_STEP }} drunk).
+        {{ fireText }} Cardboard feeds the fire (+{{ FIRE_STEP }}), water douses it (−{{ FIRE_STEP }}), booze is booze (+{{ DRUNK_STEP }} drunk), a cigar lasts 15 minutes. Click a man to say hi.
         Arrows / WASD or click to walk.
       </p>
     </main>
     <!-- Seasonal: on the join screen only, like Zigbee Wars' menu. -->
-    <div v-if="!joined" class="season"><ChristmasOverlay avoid=".screen" /></div>
+    <div v-if="!joined" class="season"><ChristmasOverlay /></div>
   </div>
 </template>
 
@@ -300,6 +317,14 @@ html, body {
   color: #ffb02e;
   text-shadow: 2px 2px 0 #7a1c08;
   letter-spacing: 1px;
+  white-space: nowrap;
+}
+@media (max-width: 1100px) {
+  .bar h1 { font-size: 11px; }
+}
+.back,
+.right button {
+  white-space: nowrap;
 }
 .back {
   color: #c8b8a8;
@@ -342,6 +367,24 @@ html, body {
 }
 .meter.drunk .gauge span {
   background: linear-gradient(90deg, #6b4a10, #d8a020, #fff0a0);
+}
+.bar:has(+ .stats) {
+  border-bottom: none;
+}
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.3rem 1.4rem;
+  padding: 0.35rem 1rem 0.45rem;
+  font-size: 7px;
+  color: #8a7a90;
+  background: #120b18;
+  border-bottom: 3px solid #3a1c10;
+}
+.stats b {
+  color: #ffb02e;
+  font-weight: normal;
 }
 .right {
   display: flex;
@@ -463,9 +506,6 @@ input {
   font-size: 8px;
   color: #a898b8;
 }
-.season:has(.xmas:not(.wide)) {
-  padding: 0 1rem 2rem;
-}
 .help {
   position: absolute;
   bottom: 0.4rem;
@@ -481,7 +521,7 @@ input {
   .bar { gap: 0.5rem; padding: 0.6rem 0.5rem; flex-wrap: wrap; }
   .meter { flex: 1 1 40%; justify-content: flex-start; }
   .burning { text-align: left; }
-  .bar h1 { font-size: 8px; }
+  .bar h1 { font-size: 8px; white-space: normal; }
   .meter .gauge { width: 40px; }
   .card { position: static; transform: none; margin-top: 0.5rem; }
   .stage { flex-direction: column; }

@@ -59,6 +59,7 @@ export function connectLocal() {
     mode: 'local',
     uid,
     TIMESTAMP: { '.sv': 'timestamp' },
+    INCREMENT: { '.sv': { increment: 1 } },
     serverNow: () => Date.now(),
     close: () => {},
     async get(path) {

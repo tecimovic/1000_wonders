@@ -127,8 +127,8 @@ zw/                 "Zigbee Wars 2.0": an online multiplayer game on Firebase. �
                       the data lives in a SharedWorker, localWorker.js, so
                       two tabs play each other) while firebaseConfig.js is
                       empty.
-fp/                 "Virtual Fire Pit": sad men around a fire, online, on its
-  index.html,       OWN Firebase project. → /fp/  See "fp: Virtual Fire Pit".
+fp/                 "Greg's Virtual Fire Pit": grumpy men around a fire, online, on its
+  index.html,       OWN Firebase project. → /fp/  See "fp: Greg's Virtual Fire Pit".
   vite.config.js,
   favicon.svg
   doc/firebase-setup.md  How to create its Firebase project (one-time).
@@ -147,16 +147,20 @@ fp/                 "Virtual Fire Pit": sad men around a fire, online, on its
     looks.js          The 8 faces, skin/hair/clothes palettes, random looks.
     drinks.js         What's in the booze stack: each drink's kind (can,
                       bottle, shot) and its happy line. Append only.
+    greetings.js      What men say when you click another man ({n} = his
+                      name), and the thought when you click yourself. Append only.
     man.js            Paints a man as a 24×48 pixel sprite (front/side/back,
                       walk frames). Every face option has a painter here.
     world.js          The fixed camera: project/unproject, walking around the pit.
     scene.js          The picture: sky, ground, props, fire, men, labels; also
                       the errands (fetch, carry, throw a box or a bucket of
-                      water, have a drink) and what flies into the fire.
+                      water, have a drink, light a cigar), cigar smoke, and
+                      what flies into the fire.
     audio.js          The crackle, the roar, the "whumpf" and the hiss, synthesized.
     pit.js            Data layout + join/move/carry/leave/ghosts, the fire's
                       level (fireState), throwOnFire, the drunkenness
-                      (drunkLevel), drink, on the db interface.
+                      (drunkLevel), drink, cigars (cigarLeft, light), the
+                      counters (bump, watchStats), on the db interface.
     playerName.js     The fpName cookie.
     firebaseConfig.js The Firebase web config (empty = local demo mode).
     net/              connect.js, firebaseDb.js, localDb.js + localWorker.js
@@ -665,7 +669,7 @@ through a SharedWorker (in memory; not localStorage, whose writes from two
 tabs at once can overwrite each other). Note that with Firebase, two tabs of the same browser
 are the same player: test with a second browser or a private window.
 
-### fp: Virtual Fire Pit
+### fp: Greg's Virtual Fire Pit
 
 A joke, and proud of it. In the middle of the screen burns a fire pit
 (stone ring, teepee of logs, chunky pixel flames, sparks, smoke, a glow on
@@ -687,7 +691,14 @@ kept in the `fpName` cookie (`Path=/fp/`, one year).
 The men can join, **move around** (arrows or WASD, or click/tap the ground
 to walk there; nobody walks into the fire, they go around the stone ring;
 standing still, a man turns to stare into the fire), **feed the fire** with
-cardboard, **douse it** with water, and **drink**.
+cardboard, **douse it** with water, **drink**, **smoke cigars**, and
+**greet each other**: click another man, and yours says a platitude from
+`GREETINGS` in `fp/src/greetings.js` with his name in it ("How you doing,
+Gary?", "Could be worse, Gary. Could be raining.", "Gary, my man. My
+mediocre man."), in a speech bubble everyone sees; click yourself, and a
+thought bubble everyone sees says "Why am I playing with myself?". Clicking
+a man doesn't make yours walk; men are clickable before props (the nearest
+man if they overlap).
 
 **The fire has a level**, 0 to 1000 (`FIRE_MAX`), shared by everyone at the
 pit and shown as "Fire N" with a gauge in the top bar. It loses one level
@@ -730,7 +741,18 @@ hammered."), by 100 (`DRUNK_STEP`); it wears off by 5 per minute
 (`DRUNK_DECAY_MS`), so from 1000 to sober takes 200 minutes. Above 600,
 half of the mumbles turn sentimental ("I love you guys.", "Let's call my
 ex!"). One drink per 3 s per man (`DRINK_COOLDOWN_MS`); a refused one: "Bottle's
-empty. Typical." Now and then someone mumbles something ("My back...", "Is it
+empty. Typical." **Cigars:** in front, between the cardboard and the booze,
+is a crate with an open cigar box and a pile of fat cigars (bright, labeled
+"cigars", pulsing outline). Click it, and your man walks over and lights
+one: his record gets `cigar` = the server time it was lit, so everyone sees
+a comically big cigar in his mouth (not from behind) with a glowing tip,
+wisps of smoke from it and a proper puff every few seconds, and he
+sometimes mumbles "*cough*" or "Cuban. Allegedly.". A cigar burns 15
+minutes (`CIGAR_MS`) and gets shorter in 15 steps (`CIGAR_STEPS`, one per
+minute, `cigarLeft`) until it's gone, and the smoke stops (his browser also
+removes the stub). Clicking the cigars while yours still burns does
+nothing but make him say "Can't smoke 2 cigars at the same time, stupid!";
+the rules refuse a second one too. Now and then someone mumbles something ("My back...", "Is it
 Monday?"); that's local decoration, every viewer hears different mumbles.
 "Leave" takes your man away; so does closing the tab.
 
@@ -741,7 +763,7 @@ mowed lawn (perspective stripes), wooden fences on three sides, the
 neighbors' houses beyond the back fence (some windows lit, one with a
 flickering TV), a utility pole with sagging wires, a hazy sky with a sad
 moon, bushes, a shed, a cold kettle grill, a plastic lawn chair, a kiddie
-pool (with a rubber duck floating face down), the booze pyramid, two pink flamingos by the shed, a garden gnome (bearded, of course), plus two
+pool (with a rubber duck floating face down), the booze pyramid, the cigar crate, two pink flamingos by the shed, a garden gnome (bearded, of course), plus two
 logs, a stump and beer cans around the fire (all props in `makeScenery()`
 in `scene.js`; none of them block walking). Men are 24×48 sprites scaled by distance (nearest-neighbor), sorted
 far to near, darker the farther they are from the fire. Names and mumbles
@@ -753,7 +775,9 @@ Backend: **its own Firebase project** (not `zigbee-wars`; setup steps in
 `fp/src/firebaseConfig.js` is filled in, it runs in local demo mode: the tabs
 of one browser stand around the same fire (SharedWorker). In dev, `?localdb`
 forces local mode for that tab. Data layout: `men/<uid>` = `{ name, look,
-x, z, seen, carry? }` (`carry`: `'box'` or `'water'`), `fire/throws/<key>` =
+x, z, seen, carry?, cigar?, greet? }`, `stats/<name>` = `{ n, k? }` (the counters, above), (`carry`: `'box'` or `'water'`;
+`cigar`: when he lit it; `greet`: `{ to, g, at }`, his last greeting: to
+whom (his own uid = a thought), which line, when), `fire/throws/<key>` =
 `{ at, by, water? }` (a box, or with `water: true` a bucket) and
 `fire/last/<uid>` = his last throw's time, `booze/drinks/<key>` = `{ at,
 by, d }` (`d`: which drink, an index into `DRINKS`) and `booze/last/<uid>`
@@ -777,27 +801,46 @@ stamped with the server's time and his own uid, written together with his
 (`fp/rules/database.rules.mjs`, generated into `fp/database.rules.json`):
 only you write your own man; every field is checked (name length, look
 indexes and `#rrggbb` colors, position inside the world bounds, `seen` ===
-server time, nothing else stored). Your man is removed when your connection
+server time, a `cigar` lit at most `CIGAR_MS` ago and not in the future,
+and no new one while the old one burns, a `greet` with a uid, a line that
+exists and the server's time, nothing else stored). Your man is removed when your connection
 drops (onDisconnect); he also writes a heartbeat (`seen`) every 30 s, and a
 man without one for 2 minutes is a ghost: hidden, and anyone at the fire may
 delete him. There's no cap on men (the client draws at most `MAX_SHOWN`);
 the Spark plan's 100 connections are the real limit. Position updates are
 throttled (`MOVE_SEND_MS`) and smoothed on the other screens.
 
+**All-time counters**, on a strip right under the top bar: how many men
+joined, boxes burned, buckets thrown, drinks downed and cigars smoked, live
+for everyone ("1,234 joined  56 boxes burned ..."). They're
+`stats/<joins|boxes|buckets|drinks|cigars>` = `{ n, k? }` in the database,
+and work like Zigbee Wars' statistics: each goes up by exactly 1
+(`db.INCREMENT`, a server-side increment, so simultaneous events all count)
+**in the same write as the event it counts** (`bump` in `pit.js`), and the
+rules check the event: a join is a man who wasn't there, written now; a
+cigar is his `cigar` lit now; a box, bucket or drink is the throw or drink
+that `k` points at, his and stamped now (and a box must have no `water`, a
+bucket `water: true`). Counters are never deleted or reset (there's no
+admin), so a cheater can't pump them faster than he can really drink. A
+failed counter check fails the whole write, event included: `join` retries
+without the bump (a reload can find his old record still there, which the
+rules don't count as a join), and the rules tests cover the counters.
+
 **Christmas**, stolen from Zigbee Wars: from December 18 to January 2 the
 join screen shows the very same cheesy greeting (Santa waving, tree, presents,
 snowman, lights, snow, candy-cane frame). `fp/src/components/ChristmasOverlay.vue`
 is a copy of zw's, identical except for its own sessionStorage key
 (`fp-xmas-hidden`), the fonts and button reset zw gives it globally, and
-one extra check: it's fixed in the left margin only if the window is 1360 px
-or wider AND it fits left of the fire picture (`avoid=".screen"`), otherwise
-it's a card at the very bottom. × hides it for the visit; it's gone once you
+where it sits: always a small fixed card in the top-right corner, just under
+the top bar, covering that corner of the yard (the owner's choice: fine); on
+screens 600 px or narrower it floats centered over the picture. × hides it for the visit; it's gone once you
 join (as zw hides it in battles). In dev, `?xmas=1` / `?xmas=0` forces it.
 Zigbee Wars keeps its own copy: change one, and decide whether to change both.
 
 All numbers are in `fp/src/config.js` (world bounds, pit radius, camera,
 walk speed, network timing, the fire's max, step, decay, cooldown and
-flame height, the drunkenness's max, step, decay and cooldown, name length), and the rules are generated from
+flame height, the drunkenness's max, step, decay and cooldown, how long a
+cigar burns, name length), and the rules are generated from
 them: after changing one, `npm run test:fp-rules`. The tests
 (`fp/test/rules.test.mjs`) cover the honest flow and the attacks (moving or
 removing someone else, walking off the map, forged looks, extra fields,
@@ -806,9 +849,14 @@ from the past, without the cooldown stamp, too fast, rewritten or deleted
 while fresh, a forged or throw-less start, junk in a bucket, carrying a
 cat; drinks by outsiders, in someone else's name, from the past, without the
 cooldown stamp, too fast, not in the stack, with extras, or deleted while
-fresh) and the level, start and drunkenness math, water included. In dev, `window.__fpDb` is the database
+fresh; a second cigar, cigars from the future or long burnt out, `"yes"`,
+lighting someone else's; greetings with a line that doesn't exist, from the
+past, with extras, to nobody, or in someone else's mouth; counters bumped
+without an event, by a man already there, set, reset, deleted, invented,
+pointed at the wrong kind of throw or at someone else's drink) and the level, start and drunkenness math, water included. In dev, `window.__fpDb` is the database
 connection (for scripted tests, e.g. piling throws up to a full fire in
-local mode). `./deploy` runs them and publishes the rules to
+local mode), and `window.__fpScene` the scene (`menOnScreen()` says where
+each man is on the screen, to click him). `./deploy` runs them and publishes the rules to
 the project named by `projectId` in `fp/src/firebaseConfig.js` (skipped
 while that's empty), before uploading the site.
 
@@ -846,7 +894,7 @@ The order in the file is the order on the page.
 | `npm run test:zw-rules` | Regenerate the rules, then test them in the Firebase emulator (needs Java). |
 | `npm run build:fp-rules` | Regenerate `fp/database.rules.json` from `fp/rules/database.rules.mjs`. |
 | `npm run test:fp-rules` | Regenerate the fire pit's rules, then test them in the emulator (port 9001; needs Java). |
-| `./deploy` | Build, test and publish Zigbee Wars' database rules to Firebase, then FTP-upload `dist/` to platycore.com. Needs the `DG_FTP_USERNAME` and `DG_FTP_PASSWORD` environment variables, Java, and a one-time `npx firebase-tools@16.0.0 login` (or `SKIP_ZW_RULES=1` to skip the rules). Then the same for Virtual Fire Pit's rules and its own project (skipped while `fp/src/firebaseConfig.js` has no `projectId`, or with `SKIP_FP_RULES=1`). Stops before uploading if the tests or the publish fail. |
+| `./deploy` | Build, test and publish Zigbee Wars' database rules to Firebase, then FTP-upload `dist/` to platycore.com. Needs the `DG_FTP_USERNAME` and `DG_FTP_PASSWORD` environment variables, Java, and a one-time `npx firebase-tools@16.0.0 login` (or `SKIP_ZW_RULES=1` to skip the rules). Then the same for Greg's Virtual Fire Pit's rules and its own project (skipped while `fp/src/firebaseConfig.js` has no `projectId`, or with `SKIP_FP_RULES=1`). Stops before uploading if the tests or the publish fail. |
 
 `deploy` walks every folder in `dist/`, so new apps get uploaded without
 changing it.

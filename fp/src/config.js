@@ -1,4 +1,4 @@
-// THE place for Virtual Fire Pit's numbers. The game imports them, and so do
+// THE place for Greg's Virtual Fire Pit's numbers. The game imports them, and so do
 // the database rules (fp/rules/database.rules.mjs → fp/database.rules.json,
 // `npm run build:fp-rules`) and the rules tests. Change a number here only.
 
@@ -64,6 +64,12 @@ export const DRUNK_KEEP_MS = 2 * DRUNK_DECAY_MS
 export const DRINK_COOLDOWN_MS = 3000
 // How long the drinking animation lasts, in ms.
 export const DRINK_ANIM_MS = 2400
+
+// ── Cigars ─────────────────────────────────────────────────────────────────
+// A cigar burns CIGAR_MS, getting shorter in CIGAR_STEPS steps (one a
+// minute), then it's gone. One at a time (enforced by the rules).
+export const CIGAR_MS = 15 * 60 * 1000
+export const CIGAR_STEPS = 15
 
 // ── Names ──────────────────────────────────────────────────────────────────
 export const NAME_MAX = 24

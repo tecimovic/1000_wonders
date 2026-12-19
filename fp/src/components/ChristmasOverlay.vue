@@ -1,5 +1,5 @@
 <template>
-  <aside v-if="show" class="xmas" :class="{ wide }" aria-label="Season's greetings">
+  <aside v-if="show" class="xmas" aria-label="Season's greetings">
     <button class="close" title="Bah, humbug (hide until next visit)" aria-label="Hide" @click="hide">×</button>
     <svg class="lights" viewBox="0 0 240 26" aria-hidden="true">
       <path d="M0 6 Q20 18 40 6 T80 6 T120 6 T160 6 T200 6 T240 6" fill="none" stroke="#2e7d32" stroke-width="2" />
@@ -88,19 +88,16 @@
 </template>
 
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue'
+import { ref } from 'vue'
 
 // Stolen, with pride, from Zigbee Wars (zw/src/components/ChristmasOverlay.vue)
 // and kept identical except: its own sessionStorage key, the fonts (Rajdhani
-// headings, system-ui text) and button reset that zw's App.vue gives it globally, and the "wide"
-// check, which also makes sure it fits left of the fire (the `avoid` prop).
+// headings, system-ui text) and button reset that zw's App.vue gives it globally, and where it
+// sits: always a small card in the top-right corner, over the corner of the
+// yard (on phones: over the picture, centered); × gets rid of it.
 //
 // Shown on the join screen from December 18 to January 2 (local date), unless
 // the visitor closed it this visit. In dev, ?xmas=1 / ?xmas=0 forces it on/off.
-const props = defineProps({
-  // CSS selector of what the wide panel must not cover (the fire picture).
-  avoid: { type: String, default: '' }
-})
 const HIDE_KEY = 'fp-xmas-hidden'
 function inSeason(d = new Date()) {
   if (import.meta.env.DEV) {
@@ -121,13 +118,6 @@ const ORNAMENTS = [
 ]
 
 const show = ref(inSeason() && !sessionStorage.getItem(HIDE_KEY))
-// Wide enough for the panel (12 px + 240 px + a gap) to sit in the empty
-// margin left of the fire picture; otherwise it's a card at the bottom.
-const wide = ref(false)
-function measure() {
-  const el = props.avoid && document.querySelector(props.avoid)
-  wide.value = window.innerWidth >= 1360 && (!el || el.getBoundingClientRect().left >= 264)
-}
 
 // Snowflakes: spread out, each with its own speed and drift.
 const flake = (i) => ({
@@ -141,12 +131,6 @@ function hide() {
   sessionStorage.setItem(HIDE_KEY, '1')
   show.value = false
 }
-
-onMounted(() => {
-  measure()
-  window.addEventListener('resize', measure)
-})
-onUnmounted(() => window.removeEventListener('resize', measure))
 </script>
 
 <style scoped>
@@ -154,7 +138,7 @@ onUnmounted(() => window.removeEventListener('resize', measure))
   --heading: 'Rajdhani', system-ui, sans-serif;
   font-family: system-ui, sans-serif;
   position: relative; overflow: hidden; box-sizing: border-box;
-  width: 100%; max-width: 20rem; margin: 2rem auto 0; padding: 0.5rem 0.7rem 0.8rem;
+  width: 100%; max-width: 20rem; margin: 0; padding: 0.5rem 0.7rem 0.8rem;
   text-align: center; border-radius: 16px;
   background: repeating-linear-gradient(45deg, #c62828 0 10px, #fff 10px 20px);
   box-shadow: 0 0 30px #ff525255;
@@ -162,9 +146,12 @@ onUnmounted(() => window.removeEventListener('resize', measure))
 /* Inside the candy-cane frame */
 .xmas::before { content: ''; position: absolute; inset: 7px; border-radius: 11px; background: #0d1838; }
 .xmas > * { position: relative; }
-.xmas.wide {
-  position: fixed; z-index: 5; left: 12px; top: 80px; width: 240px; margin: 0;
-  max-height: calc(100vh - 100px); overflow-y: auto;
+.xmas {
+  position: fixed; z-index: 5; right: 18px; top: 64px; width: 220px;
+  max-height: calc(100vh - 80px); overflow-y: auto;
+}
+@media (max-width: 600px) {
+  .xmas { right: auto; left: 50%; transform: translateX(-50%); top: 90px; width: min(18rem, calc(100vw - 16px)); }
 }
 .close {
   position: absolute; top: 10px; right: 12px; z-index: 2; width: 24px; height: 24px; padding: 0;

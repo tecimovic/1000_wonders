@@ -3,11 +3,12 @@
 // (it starts the emulator, runs this, and stops it; needs Java).
 import { connectFirebase } from '../src/net/firebaseDb.js'
 import {
-  join, sweepGhosts, throwOnFire, drink, drinkList, drunkLevel, sweepBooze, DRUNK_MAX, DRUNK_STEP, DRUNK_DECAY_MS, DRUNK_KEEP_MS, DRINK_COOLDOWN_MS, throwList, fireLevel, fireState, sweepFire,
+  join, sweepGhosts, throwOnFire, watchStats, bump, cigarLeft, CIGAR_MS, CIGAR_STEPS, drink, drinkList, drunkLevel, sweepBooze, DRUNK_MAX, DRUNK_STEP, DRUNK_DECAY_MS, DRUNK_KEEP_MS, DRINK_COOLDOWN_MS, throwList, fireLevel, fireState, sweepFire,
   X_MAX, Z_MIN, Z_MAX, NAME_MAX, STALE_MS, FIRE_MAX, FIRE_STEP, FIRE_DECAY_MS, FIRE_KEEP_MS, THROW_COOLDOWN_MS
 } from '../src/pit.js'
 import { randomLook, FACES, SKINS } from '../src/looks.js'
 import { DRINKS } from '../src/drinks.js'
+import { GREETINGS } from '../src/greetings.js'
 
 const NS = 'demo-fp-default-rtdb'
 const config = { apiKey: 'demo', projectId: 'demo-fp', databaseURL: `http://127.0.0.1:9001?ns=${NS}` }
@@ -179,6 +180,42 @@ const wet = fireLevel(list, bob.serverNow())
 check(list.some((t) => t.water) && wet > FIRE_STEP - 5 && wet <= FIRE_STEP, `the fire went down to ~${FIRE_STEP} (${wet.toFixed(1)})`)
 await denied('Bob throws water again right away (cooldown)', () => throwOnFire(bob, 'water'))
 
+console.log('Greetings')
+await allowed('Alice greets Bob', () => a.greet('bob', 3))
+const hi = (await bob.get('men/alice'))?.greet
+check(hi?.to === 'bob' && hi?.g === 3 && typeof hi?.at === 'number', 'Bob sees the greeting')
+await allowed('Alice thinks (greets herself)', () => a.greet('alice', 0))
+await denied('Alice greets with a line that does not exist', () => alice.update({ 'men/alice/greet': { to: 'bob', g: GREETINGS.length, at: alice.TIMESTAMP } }))
+await denied('Alice greets from the past', () => alice.update({ 'men/alice/greet': { to: 'bob', g: 0, at: 5 } }))
+await denied('Alice greets with extras', () => alice.update({ 'men/alice/greet': { to: 'bob', g: 0, at: alice.TIMESTAMP, insult: 'x' } }))
+await denied('Alice greets nobody', () => alice.update({ 'men/alice/greet': { to: '', g: 0, at: alice.TIMESTAMP } }))
+await denied('Mallory puts words in Alice\'s mouth', () => mallory.update({ 'men/alice/greet': { to: 'bob', g: 0, at: mallory.TIMESTAMP } }))
+
+console.log('Cigars')
+{
+  const t0 = 1e12
+  check(cigarLeft(t0, t0) === CIGAR_STEPS, 'just lit: whole')
+  check(cigarLeft(t0, t0 + CIGAR_MS / CIGAR_STEPS) === CIGAR_STEPS - 1, 'a step shorter after a minute')
+  check(cigarLeft(t0, t0 + CIGAR_MS - 1) === 1, 'a stub in its last minute')
+  check(cigarLeft(t0, t0 + CIGAR_MS) === 0 && cigarLeft(undefined, t0) === 0, 'then gone (and no cigar is no cigar)')
+}
+await allowed('Alice lights a cigar', () => a.light())
+check(cigarLeft((await bob.get('men/alice'))?.cigar, bob.serverNow()) === CIGAR_STEPS, 'Bob sees Alice smoking a whole cigar')
+check(await a.light().then(() => 'lit', (e) => e.code) === 'two-cigars', 'Alice lights a second cigar: the client says no')
+await denied('Alice lights a second cigar (rules say no)', () => alice.update({ 'men/alice/cigar': alice.TIMESTAMP }))
+await allowed('Alice\'s record comes back with the same cigar (a blip)', async () =>
+  alice.update({ 'men/alice/cigar': await alice.get('men/alice/cigar') }))
+await denied('Bob lights a cigar from the future', () => bob.update({ 'men/bob/cigar': Date.now() + 3600000 }))
+await denied('Bob lights a cigar that burnt out long ago', () => bob.update({ 'men/bob/cigar': Date.now() - CIGAR_MS - 60000 }))
+await denied('Bob lights "yes"', () => bob.update({ 'men/bob/cigar': 'yes' }))
+await denied('Mallory lights a cigar for Alice', () => mallory.update({ 'men/alice/cigar': mallory.TIMESTAMP }))
+await allowed('Alice throws her cigar away (and may light a new one)', async () => {
+  await alice.update({ 'men/alice/cigar': null })
+  await alice.update({ 'men/alice/cigar': alice.TIMESTAMP })
+})
+await owner('men/bob/cigar', 'PUT', Date.now() - CIGAR_MS - 5000)
+await allowed('Bob lights a new one after the old one burnt out', () => bob.update({ 'men/bob/cigar': bob.TIMESTAMP }))
+
 console.log('Booze')
 {
   const t0 = 1e12
@@ -218,6 +255,41 @@ await allowed('Anyone may sweep drinks too old to matter', async () => {
   await sleep(300)
 })
 check((await owner('booze/drinks/ancient')) === null && drinkList((await owner('booze'))?.drinks).length === 2, 'the ancient drink is gone, the fresh ones stay')
+
+console.log('Statistics')
+{
+  const stats = await new Promise((res) => { const stop = watchStats(bob, (s) => { stop?.(); res(s) }) })
+  check(stats.joins >= 2, `joins counted (${stats.joins})`)
+  check(stats.boxes >= 1 && stats.buckets >= 1, `boxes and buckets counted (${stats.boxes}, ${stats.buckets})`)
+  check(stats.drinks >= 2, `drinks counted (${stats.drinks})`)
+  check(stats.cigars >= 1, `cigars counted (${stats.cigars})`)
+  const n = (name) => owner(`stats/${name}/n`)
+  const before = { boxes: await n('boxes'), joins: await n('joins'), drinks: await n('drinks'), buckets: await n('buckets') }
+  await denied('Mallory bumps boxes without a throw', () => mallory.update(bump(mallory, 'boxes', 'nothing')))
+  await denied('Mallory bumps joins while already at the fire', () => mallory.update({ 'men/mallory/seen': mallory.TIMESTAMP, ...bump(mallory, 'joins') }))
+  await denied('Mallory sets boxes to a million', () => mallory.update({ 'stats/boxes/n': 1e6 }))
+  await denied('Mallory resets drinks', () => mallory.update({ 'stats/drinks': null }))
+  await denied('Mallory deletes the drinks count', () => mallory.update({ 'stats/drinks/n': null }))
+  await denied('Mallory adds a counter', () => mallory.update({ 'stats/hugs/n': 1 }))
+  await allowed('Mallory throws a box (counted)', async () => {
+    await sleep(THROW_COOLDOWN_MS + 100)
+    await throwOnFire(mallory)
+  })
+  check((await n('boxes')) === before.boxes + 1, 'one box more')
+  await denied('Mallory counts a bucket for a box', async () => {
+    await sleep(THROW_COOLDOWN_MS + 100)
+    const key = mallory.newKey('fire/throws')
+    await mallory.update({ [`fire/throws/${key}`]: { at: mallory.TIMESTAMP, by: 'mallory' }, 'fire/last/mallory': mallory.TIMESTAMP, ...bump(mallory, 'buckets', key) })
+  })
+  await denied("Mallory counts Alice's old drink as hers", async () => {
+    const key = Object.keys((await owner('booze/drinks')) || {})[0]
+    await mallory.update(bump(mallory, 'drinks', key))
+  })
+  check((await n('buckets')) === before.buckets && (await n('drinks')) === before.drinks, 'no bucket or drink more')
+  const carl = await as('carl')
+  await allowed('Carl joins (counted)', () => join(carl, { name: 'Carl', look: randomLook() }))
+  check((await n('joins')) === before.joins + 1, 'one join more')
+}
 
 console.log('Leaving')
 await allowed('Alice leaves', () => a.leave())

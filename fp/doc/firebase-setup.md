@@ -1,4 +1,4 @@
-# Virtual Fire Pit: setting up its Firebase project
+# Greg's Virtual Fire Pit: setting up its Firebase project
 
 The fire pit has its **own** Firebase project, separate from Zigbee Wars
 (`zigbee-wars`): its own database, its own rules, its own 100-connection

@@ -8,24 +8,28 @@
 //     hooks: { onMove(x, z), onPop(strength), onWhoosh(), onHiss(),
 //              onCarry('box' | 'water' | null),
 //              onThrow('box' | 'water') → Promise (rejects if it was refused),
-//              onDrink() → Promise (rejects if it was refused) }
+//              onDrink() → Promise (rejects if it was refused),
+//              onCigar() → Promise (rejects if refused; code 'two-cigars' if he has one),
+//              onGreet(uid, line) (uid = your own: a thought) }
 //   scene.setMen(map, myUid)     men from the database (Map uid → man)
 //   scene.setFire(fire, now)     the fire/ data, and the server clock (a function)
 //   scene.setMe({ x, z } | null) start walking yourself (or stop: spectator)
 //   scene.keys                   a Set of held directions: 'up' 'down' 'left' 'right'
 //   scene.setBooze(booze)        the booze/ data (drinks)
 //   scene.walkTo(sx, sy)         click: walk there, fetch cardboard / water, or have a drink
-//   scene.clickableAt(sx, sy)    'box' (the cardboard), 'water' (the pool), 'booze' or null
+//   scene.clickableAt(sx, sy)    'man' (any man, yourself included), 'box' (the cardboard),
+//                                'water' (the pool), 'booze', 'cigars' or null
 //   scene.drunk()                the general drunkenness now (0..DRUNK_MAX)
 //   scene.fire()                 the fire now: { level (0..FIRE_MAX), since (server ms, or null) }
 //   scene.destroy()
 import {
   SCREEN_W, SCREEN_H, HORIZON_Y, MAN_HEIGHT, WALK_SPEED, PIT_RADIUS, X_MAX, Z_MIN, Z_MAX, FIRE_MAX, FLAME_MAX_HEIGHT,
-  DRUNK_MAX, DRINK_ANIM_MS
+  DRUNK_MAX, DRINK_ANIM_MS, CIGAR_STEPS
 } from './config.js'
 import { project, unproject, step, clampToWorld, CAMERA_Z, KEEP_OUT } from './world.js'
-import { throwList, fireState, drinkList, drunkLevel } from './pit.js'
+import { throwList, fireState, drinkList, drunkLevel, cigarLeft } from './pit.js'
 import { DRINKS } from './drinks.js'
+import { GREETINGS, SELF_THOUGHT } from './greetings.js'
 import { manSprite, SPRITE_W, SPRITE_H } from './man.js'
 
 // Things the men mumble, now and then. Local only: everybody hears different ones.
@@ -57,7 +61,15 @@ const WATER_PICKUP = { x: 4.15, z: 0.85 }
 // of the gnome (and where a man stands to grab one).
 const BOOZE = { x: 3.1, z: -3.5 }
 const BOOZE_PICKUP = { x: 2.25, z: -3.2 }
-const PICKUPS = { box: PICKUP, water: WATER_PICKUP, booze: BOOZE_PICKUP }
+// The cigars: a crate with an open cigar box and a pile of cigars, in front,
+// between the cardboard and the booze.
+const CIGARS = { x: -1.3, z: -3.5 }
+const CIGAR_PICKUP = { x: -0.4, z: -3.25 }
+const PICKUPS = { box: PICKUP, water: WATER_PICKUP, booze: BOOZE_PICKUP, cigars: CIGAR_PICKUP }
+const TOBACCO = [125, 75, 38]
+const TWO_CIGARS = "Can't smoke 2 cigars at the same time, stupid!"
+// Mumbles of a man with a cigar.
+const SMOKER = ['*cough*', 'Cuban. Allegedly.', 'Smells like success.', 'My doctor would hate this.', 'Like a CEO.', '*cough* ...fine.']
 const CANS = [[200, 50, 50], [50, 90, 180], [210, 170, 60], [60, 140, 70]]
 const BOTTLES = [
   { dx: 0.5, h: 0.46, rgb: [40, 120, 60] }, { dx: 0.62, h: 0.5, rgb: [230, 210, 140] }, // rakija, clear
@@ -116,6 +128,7 @@ export function createScene(canvas, labels, hooks = {}) {
   let poolRect = null // the pool's
   let douse = 0 // the fire choking after a bucket of water lands
   let boozeRect = null // the booze stack's bounding box on screen
+  let cigarsRect = null // the cigar crate's
   let drinks = [] // well-formed drinks, oldest first
   let seenDrinks = null // keys already known (null until the first load)
   let nextPop = 0
@@ -132,8 +145,21 @@ export function createScene(canvas, labels, hooks = {}) {
     for (const [id, m] of men) {
       const s = shown.get(id)
       const carry = m.carry === 'box' || m.carry === 'water' ? m.carry : null
-      if (s) Object.assign(s, { name: m.name, look: m.look, tx: m.x, tz: m.z, carry })
-      else shown.set(id, { name: m.name, look: m.look, tx: m.x, tz: m.z, x: m.x, z: m.z, carry, walk: 0, moving: false, dx: 0, dz: 0, say: null, sayUntil: 0 })
+      const cigar = Number.isFinite(m.cigar) ? m.cigar : null
+      const g = m.greet
+      const greetAt = g && Number.isFinite(g.at) ? g.at : null
+      if (s) Object.assign(s, { name: m.name, look: m.look, tx: m.x, tz: m.z, carry, cigar })
+      else shown.set(id, { name: m.name, look: m.look, tx: m.x, tz: m.z, x: m.x, z: m.z, carry, cigar, greetAt, puff: Math.random(), walk: 0, moving: false, dx: 0, dz: 0, say: null, sayUntil: 0 })
+      // A new greeting (not one from before we came): a speech bubble, with
+      // the other man's name; to himself, a thought bubble.
+      const t = shown.get(id)
+      if (s && greetAt !== null && greetAt !== t.greetAt) {
+        t.greetAt = greetAt
+        if (serverNow() - greetAt < 8000 && typeof g.to === 'string' && Number.isInteger(g.g) && GREETINGS[g.g]) {
+          if (g.to === id) think(t, SELF_THOUGHT)
+          else say(t, GREETINGS[g.g].replaceAll('{n}', men.get(g.to)?.name || 'pal'), 4)
+        }
+      }
     }
   }
 
@@ -203,12 +229,25 @@ export function createScene(canvas, labels, hooks = {}) {
 
   const inRect = (r, sx, sy) => r && sx >= r.x0 - 2 && sx <= r.x1 + 2 && sy >= r.y0 - 2 && sy <= r.y1 + 2
   const clickableAt = (sx, sy) =>
-    inRect(boxesRect, sx, sy) ? 'box' : inRect(poolRect, sx, sy) ? 'water' : inRect(boozeRect, sx, sy) ? 'booze' : null
+    manAt(sx, sy) ? 'man' : inRect(boxesRect, sx, sy) ? 'box' : inRect(poolRect, sx, sy) ? 'water' : inRect(boozeRect, sx, sy) ? 'booze'
+      : inRect(cigarsRect, sx, sy) ? 'cigars' : null
+  // How much of this man's cigar is left (0..CIGAR_STEPS; 0 = no cigar).
+  const cigarOf = (s) => (s ? cigarLeft(s.cigar, serverNow()) : 0)
 
   function walkTo(sx, sy) {
     if (!me) return
+    // Clicking a man: a greeting (or, yourself, a thought). He doesn't move.
+    const man = manAt(sx, sy)
+    if (man) {
+      if (time - lastGreet < 1.2) return
+      lastGreet = time
+      hooks.onGreet?.(man.id, Math.floor(Math.random() * GREETINGS.length))
+      return
+    }
     const what = clickableAt(sx, sy)
     if (what) {
+      // One cigar at a time: refused on the spot, nobody walks anywhere.
+      if (what === 'cigars' && cigarOf(shown.get(myUid))) return say(shown.get(myUid), TWO_CIGARS)
       if (me.job?.kind === what) return
       cancelJob()
       startJob(what)
@@ -234,11 +273,28 @@ export function createScene(canvas, labels, hooks = {}) {
     me.carry = what
     hooks.onCarry?.(what)
   }
-  function say(s, text) {
+  function say(s, text, secs = 3) {
     if (!s) return
     s.say = text
-    s.sayUntil = time + 3
+    s.think = false
+    s.sayUntil = time + secs
   }
+  function think(s, text) {
+    if (!s) return
+    s.say = text
+    s.think = true
+    s.sayUntil = time + 4
+  }
+
+  // The man under a point on the screen (the nearest one, if they overlap).
+  function manAt(sx, sy) {
+    let best = null
+    for (const [id, s] of shown) {
+      if (s.hit && inRect(s.hit, sx, sy) && (!best || s.z < best.s.z)) best = { id, s }
+    }
+    return best
+  }
+  let lastGreet = 0
 
   function updateJob(dt) {
     const job = me.job
@@ -248,6 +304,15 @@ export function createScene(canvas, labels, hooks = {}) {
       if (Math.hypot(me.x - at.x, me.z - at.z) > 0.6) {
         if (++job.tries > 2) return cancelJob()
         return goTo(at)
+      }
+      if (job.kind === 'cigars') {
+        // Light it, right here; everyone sees it in his mouth when the
+        // database says so.
+        job.phase = 'drinking'
+        job.t = 1
+        Promise.resolve(hooks.onCigar?.())
+          .catch((e) => say(shown.get(myUid), e?.code === 'two-cigars' ? TWO_CIGARS : "Lighter's dead. Typical."))
+        return
       }
       if (job.kind === 'booze') {
         // A drink, right here: the drinking itself is shown when the drink
@@ -331,16 +396,36 @@ export function createScene(canvas, labels, hooks = {}) {
         if (s.stillFor > 0.15) s.moving = false
       }
     }
+    // Cigars puff: a thin wisp from the tip now and then, and a proper
+    // puff from his mouth every few seconds.
+    for (const m of shown.values()) {
+      if (!cigarOf(m)) continue
+      if ((m.puff -= dt) > 0) continue
+      const big = Math.random() < 0.3
+      m.puff = big ? 2.5 + Math.random() * 2 : 0.3 + Math.random() * 0.3
+      const { view, flip } = viewOf(m)
+      const fx = view === 'side' ? (flip ? -1 : 1) : 0.6
+      const fz = view === 'front' ? -1 : view === 'back' ? 1 : 0
+      const n = big ? 5 : 1
+      for (let j = 0; j < n; j++) {
+        smoke.push({
+          x: m.x + fx * (big ? 0.18 : 0.3) + (Math.random() - 0.5) * 0.08 * n, z: m.z + fz * 0.2,
+          y: MAN_HEIGHT * 0.72 + Math.random() * 0.05, age: 0, life: big ? 1.6 + Math.random() : 1.4 + Math.random() * 0.6,
+          drift: (Math.random() - 0.5) * 0.3 + (big ? fx * 0.4 : 0), big: big ? 0.18 + Math.random() * 0.12 : 0.08, puff: true
+        })
+      }
+    }
+
     // Somebody mumbles something.
     nextGrumble -= dt
     if (nextGrumble <= 0 && shown.size) {
       nextGrumble = 5 + Math.random() * 9
       const list = [...shown.values()]
       const s = list[Math.floor(Math.random() * list.length)]
-      const pool = drunk() > DRUNK_MAX * 0.6 && Math.random() < 0.5 ? DRUNK
+      const pool = cigarOf(s) && Math.random() < 0.4 ? SMOKER
+        : drunk() > DRUNK_MAX * 0.6 && Math.random() < 0.5 ? DRUNK
         : heat === 0 && Math.random() < 0.6 ? COLD : heat > 0.8 && Math.random() < 0.6 ? HOT : GRUMBLES
-      s.say = pool[Math.floor(Math.random() * pool.length)]
-      s.sayUntil = time + 3.2
+      if (!(s.say && s.sayUntil > time)) say(s, pool[Math.floor(Math.random() * pool.length)], 3.2)
     }
   }
 
@@ -519,7 +604,8 @@ export function createScene(canvas, labels, hooks = {}) {
       const t = p.age / p.life
       const q = project(p.x, p.y, p.z)
       const size = Math.round((0.3 + t * 1.1) * p.big * q.k)
-      ctx.fillStyle = p.steam ? `rgba(225,228,235,${0.4 * (1 - t)})` : `rgba(110,100,120,${0.16 * (1 - t)})`
+      ctx.fillStyle = p.steam ? `rgba(225,228,235,${0.4 * (1 - t)})`
+        : p.puff ? `rgba(200,200,210,${0.45 * (1 - t)})` : `rgba(110,100,120,${0.16 * (1 - t)})`
       ctx.fillRect(Math.round(q.sx - size / 2), Math.round(q.sy - size / 2), size, size)
     }
   }
@@ -551,7 +637,39 @@ export function createScene(canvas, labels, hooks = {}) {
     const L = light(p.x, p.z)
     const col = (rgb, base = 0.45, gain = 0.7) => shadeRgb(rgb, base + L * gain)
     const R = (x0, y0, x1, y1) => ctx.fillRect(Math.round(x0), Math.round(y0), Math.max(1, Math.round(x1 - x0)), Math.max(1, Math.round(y1 - y0)))
-    if (p.type === 'booze') {
+    if (p.type === 'cigars') {
+      // A wooden crate, an open cigar box on it and a pile of fat cigars
+      // with red bands. Click it for a cigar. Bright, like the cardboard.
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+      const box = (x, y, w, h, rgb, z = p.z) => {
+        const a = project(x - w / 2, y, z)
+        const b = project(x + w / 2, y + h, z)
+        ctx.fillStyle = col(rgb, 0.8, 0.3)
+        R(a.sx, b.sy, b.sx, a.sy)
+        x0 = Math.min(x0, a.sx); x1 = Math.max(x1, b.sx); y0 = Math.min(y0, b.sy); y1 = Math.max(y1, a.sy)
+      }
+      box(p.x, 0, 0.8, 0.5, [150, 105, 60]) // the crate
+      for (const yy of [0.16, 0.33]) box(p.x, yy, 0.8, 0.03, [105, 70, 40]) // its slats
+      box(p.x, 0.5, 0.78, 0.42, [170, 60, 40], p.z + 0.05) // the open lid, behind
+      box(p.x, 0.8, 0.34, 0.09, [225, 190, 90], p.z + 0.04) // its gold label
+      box(p.x, 0.5, 0.78, 0.1, [90, 50, 25]) // the box
+      for (let row = 0; row < 3; row++) {
+        const n = 3 - row
+        for (let i = 0; i < n; i++) {
+          const cx = p.x + (i - (n - 1) / 2) * 0.25
+          const cy = 0.6 + row * 0.09
+          box(cx, cy, 0.24, 0.08, TOBACCO)
+          box(cx - 0.06, cy, 0.035, 0.08, [200, 40, 40]) // the band
+          box(cx + 0.115, cy, 0.012, 0.08, [70, 40, 20]) // the cut end
+        }
+      }
+      cigarsRect = { x0, y0, x1, y1 }
+      if (me && !me.job) {
+        ctx.strokeStyle = `rgba(230,150,90,${0.35 + 0.3 * Math.sin(time * 3 + 4.5)})`
+        ctx.lineWidth = 1
+        ctx.strokeRect(Math.round(x0) - 1.5, Math.round(y0) - 1.5, Math.round(x1 - x0) + 3, Math.round(y1 - y0) + 3)
+      }
+    } else if (p.type === 'booze') {
       // A pyramid of beer cans and a few bottles: click it to have a drink.
       // Bright even without a fire, like the cardboard.
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
@@ -858,6 +976,31 @@ export function createScene(canvas, labels, hooks = {}) {
       ctx.drawImage(scratch, 0, 0, w, h)
       ctx.restore()
     } else ctx.drawImage(scratch, x, y, w, h)
+    s.hit = { x0: x - 1, y0: y - 1, x1: x + w + 1, y1: q.sy + 1 }
+    // A cigar, comically big, getting shorter every minute; a glowing tip.
+    // (From behind you only see the smoke.)
+    const left = cigarOf(s)
+    if (left && view !== 'back') {
+      const dir = view === 'side' && flip ? -1 : 1
+      const sx0 = view === 'side' ? (flip ? x + w - 17.5 * scale : x + 17.5 * scale) : x + 13.5 * scale
+      const my = Math.round(y + 13.6 * scale)
+      const len = Math.max(1, Math.round(8 * scale * (left / CIGAR_STEPS)))
+      const th = Math.max(1, Math.round(1.3 * scale))
+      const x0 = Math.round(dir > 0 ? sx0 : sx0 - len)
+      ctx.fillStyle = shadeRgb(TOBACCO, 0.45 + L * 0.6)
+      ctx.fillRect(x0, my, len, th)
+      if (left > 3) {
+        ctx.fillStyle = shadeRgb([200, 40, 40], 0.45 + L * 0.6) // the band, near his mouth
+        ctx.fillRect(Math.round(dir > 0 ? sx0 + scale : sx0 - scale - Math.max(1, scale)), my, Math.max(1, Math.round(scale)), th)
+      }
+      const tipX = dir > 0 ? x0 + len : x0 - 1
+      ctx.fillStyle = Math.sin(time * 4 + s.x) > 0 ? '#ff7a1a' : '#ff3a10'
+      ctx.fillRect(tipX, my, Math.max(1, Math.round(scale)), th)
+      if (serverNow() - s.cigar < 1500) {
+        ctx.fillStyle = '#ffe066' // the lighter
+        ctx.fillRect(tipX, my - th - 1, Math.max(1, Math.round(scale)), th + 1)
+      }
+    }
     // A cardboard box, or a bucket of water, on his head.
     const carry = id === myUid && me ? me.carry : s.carry
     if (carry === 'box') {
@@ -941,6 +1084,7 @@ export function createScene(canvas, labels, hooks = {}) {
       lctx.font = `${Math.round(fs * 0.8)}px "Press Start 2P", monospace`
       if (boxesRect) outlined('cardboard', ((boxesRect.x0 + boxesRect.x1) / 2) * k, boxesRect.y0 * k - pad, '#c8a870', dpr)
       if (poolRect) outlined('water', ((poolRect.x0 + poolRect.x1) / 2) * k, poolRect.y0 * k - pad, '#8cc8f0', dpr)
+      if (cigarsRect) outlined('cigars', ((cigarsRect.x0 + cigarsRect.x1) / 2) * k, cigarsRect.y0 * k - pad, '#e09060', dpr)
       if (boozeRect) outlined('booze', ((boozeRect.x0 + boozeRect.x1) / 2) * k, boozeRect.y0 * k - pad, '#f0c060', dpr)
       lctx.font = `${fs}px "Press Start 2P", monospace`
     }
@@ -959,7 +1103,29 @@ export function createScene(canvas, labels, hooks = {}) {
       }
       placed.push({ x, y, w })
       outlined(name, x, y, mine ? '#ffd23f' : '#d8d0c8', dpr)
-      if (s.say && s.sayUntil > time) {
+      if (s.say && s.sayUntil > time && s.think) {
+        // A thought bubble: a cloud, and little bubbles rising from his head.
+        const tw = lctx.measureText(s.say).width + 6 * pad
+        const th = fs + 5 * pad
+        const bx = Math.max(pad, Math.min(W - tw - pad, x - tw / 2))
+        const by = y - h - th - 4 * pad
+        lctx.fillStyle = '#dcd8f0'
+        lctx.beginPath()
+        lctx.roundRect(bx, by, tw, th, th / 2)
+        for (let cx = bx + th / 2; cx < bx + tw - th / 3; cx += th * 0.7) {
+          lctx.moveTo(cx + th * 0.35, by)
+          lctx.arc(cx, by, th * 0.35, 0, Math.PI * 2)
+          lctx.moveTo(cx + th * 0.35, by + th)
+          lctx.arc(cx, by + th, th * 0.3, 0, Math.PI * 2)
+        }
+        lctx.fill()
+        lctx.beginPath()
+        lctx.arc(x, by + th + 3 * pad, 1.6 * pad, 0, Math.PI * 2)
+        lctx.arc(x - pad, by + th + 6 * pad, pad, 0, Math.PI * 2)
+        lctx.fill()
+        lctx.fillStyle = '#2a2040'
+        lctx.fillText(s.say, bx + tw / 2, by + fs + 2.5 * pad)
+      } else if (s.say && s.sayUntil > time) {
         const tw = lctx.measureText(s.say).width + 4 * pad
         const bx = Math.max(pad, Math.min(W - tw - pad, x - tw / 2))
         const by = y - h - fs - 3 * pad
@@ -1105,6 +1271,8 @@ export function createScene(canvas, labels, hooks = {}) {
     setMe,
     walkTo,
     clickableAt,
+    // For scripted tests: where each man is on the screen ({ id, hit }).
+    menOnScreen: () => [...shown].filter(([, m]) => m.hit).map(([id, m]) => ({ id, hit: { ...m.hit } })),
     setBooze,
     drunk,
     fire: fireNow,
@@ -1160,6 +1328,7 @@ function makeScenery() {
     { type: 'gnome', x: 4.6, z: -2.6 },
     { type: 'boxes', x: BOXES.x, z: BOXES.z },
     { type: 'booze', x: BOOZE.x, z: BOOZE.z },
+    { type: 'cigars', x: CIGARS.x, z: CIGARS.z },
     { type: 'pole', x: 7.5, z: fence.back + 2.5, h: 9 }
   ]
   // Bushes along the back fence.

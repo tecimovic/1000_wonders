@@ -60,7 +60,7 @@ Vue 3 apps:
   it around forever. Live counters show how many ethers were created, nodes
   blown up and missiles fired, ever. Found a bug, or have an idea?
   [Log it as an issue](https://github.com/tecimovic/1000_wonders/issues).
-- **[/fp/](http://platycore.com/fp/)**: *Virtual Fire Pit*, a big joke.
+- **[/fp/](http://platycore.com/fp/)**: *Greg's Virtual Fire Pit*, a big joke.
   A crackling fire burns in the middle of a suburban backyard at night
   (fence, flamingos, a garden gnome, the neighbor's TV flickering), seen through a
   fixed 80's-style 3-D camera. Join it as a cartoonish, middle-aged, bearded,
@@ -73,9 +73,15 @@ Vue 3 apps:
   bucket of water on it instead (−100, with a hiss and a cloud of steam).
   Or click the pyramid of beer cans and bottles, and he has a drink ("Yummy
   balkan rakija!"): every drink raises everyone's shared drunkenness by 100
-  (up to 1000), and it wears off by 5 a minute. The top bar shows how long the fire has been burning. Everyone at the fire shares the same fire and sees
+  (up to 1000), and it wears off by 5 a minute. Or light a cigar from the
+  crate: it puffs smoke and burns down for 15 minutes, and no, you can't
+  smoke two at once. Click another man to say something meaningless to him
+  ("How you doing, Gary?"), or click yourself and wonder why you're playing
+  with yourself. Under the top bar, all-time counters keep score: how many
+  men joined, boxes burned, buckets thrown, drinks downed and cigars smoked.
+  The top bar shows how long the fire has been burning. Everyone at the fire shares the same fire and sees
   everyone's sighs and throws. Turn the sound on for the crackle. Around Christmas, the same cheesy Santa as in Zigbee Wars
-  waves from the join screen.
+  waves from the top-right corner of the join screen.
 
 The repo also keeps a few notes and assets about that Minecraft world.
 
@@ -112,7 +118,7 @@ Firebase database rules fit together, where every number lives
 (`zw/src/config.js`), how to test the rules in the emulator, and how to
 deploy without breaking players mid-battle.
 
-Working on the Virtual Fire Pit? It has its own Firebase project (setup
+Working on Greg's Virtual Fire Pit? It has its own Firebase project (setup
 steps in [`fp/doc/firebase-setup.md`](fp/doc/firebase-setup.md)); until
 that's configured it runs in local demo mode, where the tabs of one browser
 share a fire. Its numbers are in `fp/src/config.js`, and the faces in

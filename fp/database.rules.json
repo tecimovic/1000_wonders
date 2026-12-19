@@ -47,6 +47,24 @@
         "carry": {
           ".validate": "newData.isString() && (newData.val() === 'box' || newData.val() === 'water')"
         },
+        "greet": {
+          ".validate": "newData.hasChildren(['to', 'g', 'at'])",
+          "to": {
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 128"
+          },
+          "g": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 27 && newData.val() % 1 === 0"
+          },
+          "at": {
+            ".validate": "newData.isNumber() && newData.val() === now"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "cigar": {
+          ".validate": "newData.isNumber() && newData.val() <= now && newData.val() > now - 900000 && (!data.exists() || newData.val() === data.val() || (data.isNumber() && data.val() <= now - 900000))"
+        },
         "$other": {
           ".validate": false
         }
@@ -114,6 +132,22 @@
       },
       "$other": {
         ".validate": false
+      }
+    },
+    "stats": {
+      ".read": "auth != null",
+      "$name": {
+        ".write": "auth != null && newData.exists()",
+        ".validate": "newData.child('n').isNumber() && ((data.child('n').isNumber() && newData.child('n').val() === data.child('n').val() + 1) || (!data.child('n').exists() && newData.child('n').val() === 1)) && (($name === 'joins' && !root.child('men').child(auth.uid).exists() && newData.parent().parent().child('men').child(auth.uid).child('seen').val() === now) || ($name === 'cigars' && newData.parent().parent().child('men').child(auth.uid).child('cigar').val() === now && root.child('men').child(auth.uid).child('cigar').val() !== now) || (newData.child('k').isString() && (($name === 'drinks' && (newData.parent().parent().child('booze').child('drinks').child(newData.child('k').val()).child('by').val() === auth.uid && newData.parent().parent().child('booze').child('drinks').child(newData.child('k').val()).child('at').val() === now)) || ($name === 'boxes' && (newData.parent().parent().child('fire').child('throws').child(newData.child('k').val()).child('by').val() === auth.uid && newData.parent().parent().child('fire').child('throws').child(newData.child('k').val()).child('at').val() === now) && !newData.parent().parent().child('fire').child('throws').child(newData.child('k').val()).child('water').exists()) || ($name === 'buckets' && (newData.parent().parent().child('fire').child('throws').child(newData.child('k').val()).child('by').val() === auth.uid && newData.parent().parent().child('fire').child('throws').child(newData.child('k').val()).child('at').val() === now) && newData.parent().parent().child('fire').child('throws').child(newData.child('k').val()).child('water').val() === true))))",
+        "n": {
+          ".validate": "newData.isNumber()"
+        },
+        "k": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     }
   }

@@ -1,4 +1,4 @@
-// The Firebase Realtime Database rules of Virtual Fire Pit, as code. Generates
+// The Firebase Realtime Database rules of Greg's Virtual Fire Pit, as code. Generates
 // fp/database.rules.json (never edit that by hand): `npm run build:fp-rules`.
 // The numbers come from fp/src/config.js and the look lists from
 // fp/src/looks.js, the same places the game reads them.
@@ -7,11 +7,14 @@
 // expression, even the other side of an ||, hence the isNumber() guards.
 
 import {
-  X_MAX, Z_MIN, Z_MAX, NAME_MAX, STALE_MS, FIRE_KEEP_MS, THROW_COOLDOWN_MS, DRUNK_KEEP_MS, DRINK_COOLDOWN_MS
+  X_MAX, Z_MIN, Z_MAX, NAME_MAX, STALE_MS, FIRE_KEEP_MS, THROW_COOLDOWN_MS, DRUNK_KEEP_MS, DRINK_COOLDOWN_MS, CIGAR_MS
 } from '../src/config.js'
 import { FACES, SKINS, HAIRS, PATTERNS } from '../src/looks.js'
 import { DRINKS } from '../src/drinks.js'
+import { GREETINGS } from '../src/greetings.js'
 
+// The new data's root, seen from stats/$name.
+const NR = 'newData.parent().parent()'
 const str = (min, max) =>
   `newData.isString() && newData.val().length >= ${min} && newData.val().length <= ${max}`
 const int = (min, max) =>
@@ -48,6 +51,22 @@ export function buildRules() {
           z: { '.validate': num(Z_MIN, Z_MAX) },
           seen: { '.validate': 'newData.isNumber() && newData.val() === now' },
           carry: { '.validate': "newData.isString() && (newData.val() === 'box' || newData.val() === 'water')" },
+          // His last greeting: to a uid (any: he may greet a man who just
+          // left), a line that exists, at the server's time.
+          greet: {
+            '.validate': "newData.hasChildren(['to', 'g', 'at'])",
+            to: { '.validate': str(1, 128) },
+            g: { '.validate': int(0, GREETINGS.length - 1) },
+            at: { '.validate': 'newData.isNumber() && newData.val() === now' },
+            $other: no
+          },
+          // When he lit his cigar: still burning (not in the future), and
+          // not a new one while the old one burns (a rewrite of the same
+          // value is fine: that's his record coming back after a blip).
+          cigar: {
+            '.validate': `newData.isNumber() && newData.val() <= now && newData.val() > now - ${CIGAR_MS} && ` +
+              `(!data.exists() || newData.val() === data.val() || (data.isNumber() && data.val() <= now - ${CIGAR_MS}))`
+          },
           $other: no
         }
       },
@@ -109,9 +128,38 @@ export function buildRules() {
           }
         },
         $other: no
+      },
+      // Counters that only grow, by exactly 1, in the same write as a real
+      // event of yours, happening now (so they can't be pumped up faster than
+      // you can really drink).
+      stats: {
+        '.read': 'auth != null',
+        $name: {
+          '.write': 'auth != null && newData.exists()', // never deleted
+          '.validate': "newData.child('n').isNumber() && " +
+            "((data.child('n').isNumber() && newData.child('n').val() === data.child('n').val() + 1) || " +
+            "(!data.child('n').exists() && newData.child('n').val() === 1)) && (" +
+            // joins: a man who wasn't there, written now
+            `($name === 'joins' && !root.child('men').child(auth.uid).exists() && ${NR}.child('men').child(auth.uid).child('seen').val() === now) || ` +
+            // cigars: his cigar, lit now
+            `($name === 'cigars' && ${NR}.child('men').child(auth.uid).child('cigar').val() === now && root.child('men').child(auth.uid).child('cigar').val() !== now) || ` +
+            `(newData.child('k').isString() && (` +
+            `($name === 'drinks' && ${event('booze', 'drinks')}) || ` +
+            `($name === 'boxes' && ${event('fire', 'throws')} && !${NR}.child('fire').child('throws').child(newData.child('k').val()).child('water').exists()) || ` +
+            `($name === 'buckets' && ${event('fire', 'throws')} && ${NR}.child('fire').child('throws').child(newData.child('k').val()).child('water').val() === true))))`,
+          n: { '.validate': 'newData.isNumber()' },
+          k: { '.validate': str(1, 40) },
+          $other: no
+        }
       }
     }
   }
+}
+
+// The event that stats/$name/k points at (root/<events>/<k>): yours, written now.
+function event(root, events) {
+  const e = `${NR}.child('${root}').child('${events}').child(newData.child('k').val())`
+  return `(${e}.child('by').val() === auth.uid && ${e}.child('at').val() === now)`
 }
 
 // `d` (a rules expression for a stored time) is older than keepMs (+ a minute).

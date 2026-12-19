@@ -7,6 +7,10 @@
 //     x, z:  where he stands, in meters, inside the world bounds (config.js)
 //     seen:  server time of his last heartbeat (written === now)
 //     carry: 'box' or 'water' while he carries a cardboard box or a bucket (optional)
+//     greet: { to, g, at }  his last greeting: to whom (a uid; his own =
+//            talking to himself), which line (an index into GREETINGS), when
+//     cigar: server time when he lit his cigar (optional; it burns CIGAR_MS,
+//            and the rules refuse a second one while the first still burns)
 //   }
 //   fire/throws/<key> = { at, by, water? }  one cardboard box (or, with
 //                                    water: true, a bucket of water) thrown
@@ -17,6 +21,10 @@
 //   booze/drinks/<key> = { at, by, d } one drink: server time, the drinker,
 //                                    and what (an index into DRINKS)
 //   booze/last/<uid>   = at          his last drink (for the cooldown)
+//   stats/<name>       = { n, k? }   counters that only grow, by exactly 1, in
+//                                    the same write as what they count (bump):
+//                                    joins, boxes, buckets, drinks, cigars; k is
+//                                    the counted throw's / drink's key
 //
 // The general drunkenness is computed from the drinks (drunkLevel), like the
 // fire's level: +DRUNK_STEP each, capped at DRUNK_MAX, minus DRUNK_MAX per
@@ -33,7 +41,7 @@
 // a heartbeat, and anyone at the fire may remove him.
 import {
   X_MAX, Z_MIN, Z_MAX, PIT_RADIUS, NAME_MAX, MOVE_SEND_MS, HEARTBEAT_MS, STALE_MS, MAX_SHOWN,
-  FIRE_MAX, FIRE_STEP, FIRE_DECAY_MS, FIRE_KEEP_MS, DRUNK_MAX, DRUNK_STEP, DRUNK_DECAY_MS, DRUNK_KEEP_MS
+  FIRE_MAX, FIRE_STEP, FIRE_DECAY_MS, FIRE_KEEP_MS, CIGAR_MS, CIGAR_STEPS, DRUNK_MAX, DRUNK_STEP, DRUNK_DECAY_MS, DRUNK_KEEP_MS
 } from './config.js'
 import { FACES, isLook } from './looks.js'
 import { DRINKS } from './drinks.js'
@@ -49,7 +57,17 @@ const inBounds = (x, z) =>
 export function isMan(m) {
   return Boolean(m) && typeof m === 'object' && typeof m.name === 'string' &&
     m.name.length >= 1 && m.name.length <= NAME_MAX && isLook(m.look) && inBounds(m.x, m.z) &&
-    (m.carry === undefined || m.carry === 'box' || m.carry === 'water')
+    (m.carry === undefined || m.carry === 'box' || m.carry === 'water') &&
+    (m.cigar === undefined || Number.isFinite(m.cigar))
+}
+
+// How much of a cigar lit at server time `at` is left at `now`, in steps:
+// CIGAR_STEPS just lit, down to 1 in its last minute, 0 when it's gone (or
+// there's no cigar).
+export function cigarLeft(at, now) {
+  if (!Number.isFinite(at)) return 0
+  const gone = Math.floor((Math.max(0, now - at) / CIGAR_MS) * CIGAR_STEPS)
+  return Math.max(0, CIGAR_STEPS - gone)
 }
 
 export const isStale = (db, m) => typeof m.seen === 'number' && db.serverNow() - m.seen > STALE_MS
@@ -133,7 +151,30 @@ export function throwOnFire(db, what = 'box', lighting = false) {
   return db.update({
     [`fire/throws/${key}`]: water ? { at: db.TIMESTAMP, by: db.uid, water: true } : { at: db.TIMESTAMP, by: db.uid },
     [`fire/last/${db.uid}`]: db.TIMESTAMP,
-    ...(lighting && !water ? { 'fire/started': db.TIMESTAMP } : {})
+    ...(lighting && !water ? { 'fire/started': db.TIMESTAMP } : {}),
+    ...bump(db, water ? 'buckets' : 'boxes', key)
+  })
+}
+
+// ── Statistics ─────────────────────────────────────────────────────────────
+
+export const STATS = ['joins', 'boxes', 'buckets', 'drinks', 'cigars']
+
+// The writes that count one more `name` (to go in the same update as the
+// event; `key`: the throw's or drink's key, which the rules check).
+export function bump(db, name, key) {
+  return { [`stats/${name}/n`]: db.INCREMENT, ...(key ? { [`stats/${name}/k`]: key } : {}) }
+}
+
+// Calls cb({ joins, boxes, buckets, drinks, cigars }) with the counts.
+export function watchStats(db, cb) {
+  return db.watch('stats', (stats) => {
+    const out = {}
+    for (const name of STATS) {
+      const n = stats?.[name]?.n
+      out[name] = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
+    }
+    cb(out)
   })
 }
 
@@ -183,9 +224,11 @@ export function watchBooze(db, cb) {
 // Has a drink (you must be at the fire): d is what, an index into DRINKS.
 // The rules refuse it within DRINK_COOLDOWN_MS of your last one.
 export function drink(db, d = Math.floor(Math.random() * DRINKS.length)) {
+  const key = db.newKey('booze/drinks')
   return db.update({
-    [`booze/drinks/${db.newKey('booze/drinks')}`]: { at: db.TIMESTAMP, by: db.uid, d },
-    [`booze/last/${db.uid}`]: db.TIMESTAMP
+    [`booze/drinks/${key}`]: { at: db.TIMESTAMP, by: db.uid, d },
+    [`booze/last/${db.uid}`]: db.TIMESTAMP,
+    ...bump(db, 'drinks', key)
   })
 }
 
@@ -213,8 +256,20 @@ export function spawnPoint(others = new Map(), rng = Math.random) {
 export async function join(db, { name, look }, at = spawnPoint()) {
   const path = `men/${db.uid}`
   const state = { name: cleanName(name) || FACES[look.face].name, look: { ...look }, x: at.x, z: at.z }
-  const record = () => ({ ...state, look: { ...state.look }, seen: db.TIMESTAMP })
-  await db.update({ [path]: record() })
+  // (A burnt-out cigar is left out: the rules refuse one.)
+  const record = () => {
+    const r = { ...state, look: { ...state.look }, seen: db.TIMESTAMP }
+    if (!cigarLeft(r.cigar, db.serverNow())) delete r.cigar
+    return r
+  }
+  let cigarTimer = null
+  // A new man counts as a join (the rules only count one who wasn't there:
+  // if his old record is still around, e.g. after a reload, he just rejoins).
+  try {
+    await db.update({ [path]: record(), ...bump(db, 'joins') })
+  } catch {
+    await db.update({ [path]: record() })
+  }
   const stopPresence = db.presence(path, record)
   const beat = setInterval(() => db.update({ [`${path}/seen`]: db.TIMESTAMP }).catch(() => {}), HEARTBEAT_MS)
 
@@ -239,6 +294,24 @@ export async function join(db, { name, look }, at = spawnPoint()) {
       else delete state.carry
       return db.update({ [`${path}/carry`]: what || null }).catch(() => {})
     },
+    // Greets another man (uid `to`, line `g` of GREETINGS), or, with your
+    // own uid, has a thought. Everyone sees it.
+    greet(to, g = 0) {
+      return db.update({ [`${path}/greet`]: { to, g, at: db.TIMESTAMP } }).catch(() => {})
+    },
+    // Lights a cigar (for everyone to see). Rejects with code 'two-cigars'
+    // while the last one still burns: the rules would refuse it anyway.
+    async light() {
+      if (cigarLeft(state.cigar, db.serverNow())) throw Object.assign(new Error('One cigar at a time'), { code: 'two-cigars' })
+      await db.update({ [`${path}/cigar`]: db.TIMESTAMP, ...bump(db, 'cigars') })
+      state.cigar = await db.get(`${path}/cigar`)
+      clearTimeout(cigarTimer)
+      // Burnt out: take the stub away.
+      cigarTimer = setTimeout(() => {
+        delete state.cigar
+        db.update({ [`${path}/cigar`]: null }).catch(() => {})
+      }, Math.max(0, state.cigar + CIGAR_MS - db.serverNow()) + 1000)
+    },
     move(x, z) {
       if (!inBounds(x, z)) return
       state.x = round(x)
@@ -248,6 +321,7 @@ export async function join(db, { name, look }, at = spawnPoint()) {
     async leave() {
       clearInterval(beat)
       clearTimeout(timer)
+      clearTimeout(cigarTimer)
       await stopPresence()
     }
   }

@@ -1,4 +1,4 @@
-// Firebase web config for Virtual Fire Pit (project "virtual-fire-pit"): its
+// Firebase web config for Greg's Virtual Fire Pit (project "virtual-fire-pit"): its
 // OWN Firebase project, separate from Zigbee Wars (see
 // fp/doc/firebase-setup.md). These values are NOT secrets: Firebase web
 // configs are public by design, and access is controlled by the database
