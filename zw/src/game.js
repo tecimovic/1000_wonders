@@ -1,29 +1,39 @@
 // Zigbee Wars game logic, on top of the db interface (net/firebaseDb.js or
 // net/localDb.js). Players call a game an "ether" (each one is its own
-// universe); the code and the database still say "game". Data layout:
+// universe); the code and the database still say "game".
 //
-//   games/<id>     { visibility: 'public'|'private', name (public only),
-//                    host: uid, hostName, createdAt,
-//                    status: 'waiting'|'playing'|'over', winner: uid,
-//                    players: { <uid>: { name, joinedAt, alive, online } },
-//                    kills: { <key>: { by, byName, victim, victimName, slot, at } } }
-//   missiles/<id>/<key>  { by: uid, slot, at }   // in flight (kept apart from
-//                    the game so heavy fire doesn't slow down its transactions)
-//   lobby/<id>     { name, hostName, host, createdAt, count, status }  // joinable public games
-//   ships/<id>/<uid>   slot number             // private: only its owner can read it
-//   online/<uid>   { name }                    // who is on the site now (for "Player N")
+// Data layout. Each part is written separately, so that the database rules
+// (zw/database.rules.json) can check who may write what:
 //
-// Any number of players from 2 to MAX_PLAYERS. A game starts when the second
-// one joins, and more can join while it's on. No turns: everybody moves and
-// fires at any time. A missile is fired on the shooter's own current channel
-// and goes to ALL other players. Each ship has a magazine of MAG_SIZE missiles
-// that can be fired as fast as you like and refills by one every REFILL_MS
-// (counted in the shooter's browser).
+//   games/<id>/meta     { visibility: 'public'|'private', name, host: uid, hostName, createdAt }
+//                       written once, by the creator
+//   games/<id>/state    { status: 'waiting'|'playing'|'over', winner: uid }
+//                       status only moves forward
+//   games/<id>/players/<uid>  { name, joinedAt, alive, online, seat }   only you write
+//                       yours; once dead, you stay dead
+//   games/<id>/seats/<1..32>  uid   to join you claim a free seat (with your player
+//                       entry, in one write): only 32 seats, so the cap holds
+//   games/<id>/kills/<key>    { by, byName, victim, victimName, slot, at }
+//                       only the victim records it
+//   missiles/<id>/<key> { by: uid, slot, at }   in flight; `by` must be you, `at`
+//                       the server's time
+//   mag/<id>/<uid>      { n, t, k }  your magazine after your last shot (missile k)
+//                       at server time t: the rules check it against the refill
+//                       rate, and allow exactly one missile per write
+//   lobby/<id>          { name, hostName, host, createdAt, count, status }
+//   ships/<id>/<uid>    slot number             only its owner can read it
+//   online/<uid>        { name }                 who is on the site now ("Player N")
+//
+// From 2 to MAX_PLAYERS players. The battle starts when the second one joins,
+// and more can join while it's on. No turns: everybody moves and fires at any
+// time. A missile is fired on the shooter's own current channel and goes to
+// ALL other players. Each ship has a magazine of MAG_SIZE missiles that can be
+// fired as fast as you like and refills one every REFILL_MS.
 //
 // Every target resolves each missile itself, because only it knows where its
-// own ship is (nobody can peek at other ships): its browser shows the missile
-// for WARNING_MS before it strikes, which is the chance to move out of the
-// way. A hit player is out; the last one alive wins.
+// own ship is (nobody can peek at other ships): it shows the missile for
+// WARNING_MS before it strikes, which is the chance to move out of the way. A
+// hit player is out; the last one alive wins.
 
 // A missile flies unseen for HIDDEN_MS, then is visible on the target's
 // channel for WARNING_MS, then strikes.
@@ -34,17 +44,27 @@ export const MAG_SIZE = 5
 export const REFILL_MS = 1000
 
 // THE player cap of one ether: the next one to try to join gets CONGESTION.
-// Everything (UI, lobby, joining) reads it from here.
+// Everything (UI, lobby, joining, the database rules) uses 32; if you change
+// it, change "32" in zw/database.rules.json too.
 export const MAX_PLAYERS = 32
 export const CONGESTION = 'Maximum ether congestion reached, no more nodes can join the network.'
 
 // If every other living player is offline this long, the last one online wins.
 export const ABANDON_MS = 10000
 
+// The shooter deletes its missile this long after firing.
+export const MISSILE_TTL_MS = HIDDEN_MS + WARNING_MS + 3000
+
 export const SLOTS = Array.from({ length: 16 }, (_, i) => i + 11) // 11..26
 
-export const NAME_MAX = 40 // game names
+export const NAME_MAX = 40 // ether names
 export const PLAYER_NAME_MAX = 24
+
+// Ether ids are database keys we made: letters, digits, '-' and '_'. Anything
+// else in ?ether= is refused, so a link can't point into other paths.
+export const isEtherId = (id) => typeof id === 'string' && /^[-\w]{1,40}$/.test(id)
+
+export const isSlot = (s) => Number.isInteger(s) && s >= SLOTS[0] && s <= SLOTS[SLOTS.length - 1]
 
 // "<prefix> N" with the smallest N not in `names` (numbers get reused).
 function firstFree(prefix, names) {
@@ -54,7 +74,7 @@ function firstFree(prefix, names) {
   return `${prefix} ${n}`
 }
 
-// Default name of a public ether (game): "Ether N", N not used in the lobby now.
+// Default name of a public ether: "Ether N", N not used in the lobby now.
 export const defaultRoomName = (lobby) =>
   firstFree('Ether', Object.values(lobby || {}).map((g) => g.name))
 
@@ -62,17 +82,29 @@ export const defaultRoomName = (lobby) =>
 export const defaultPlayerName = (online) =>
   firstFree('Player', Object.values(online || {}).map((p) => p.name))
 
+// The game as the UI sees it: meta and state flattened in, plus players etc.
+export function flatten(raw) {
+  if (!raw?.meta) return null
+  return {
+    ...raw.meta,
+    status: raw.state?.status || 'waiting',
+    winner: raw.state?.winner || null,
+    count: Object.keys(raw.players || {}).length,
+    seats: raw.seats || {},
+    players: raw.players || {},
+    kills: raw.kills || {}
+  }
+}
+
 // Players in joining order: [{ uid, name, joinedAt, alive, online }].
 export const playerList = (game) =>
   Object.entries(game?.players || {})
     .map(([uid, p]) => ({ uid, ...p }))
     .sort((a, b) => a.joinedAt - b.joinedAt)
 
-const countOf = (game) => Object.keys(game?.players || {}).length
-
-// The lobby entry that matches the game: listed while public and joinable.
-function lobbyUpdate(id, g) {
-  if (!g || g.visibility !== 'public' || g.status === 'over' || countOf(g) === 0 || countOf(g) >= MAX_PLAYERS) {
+// The lobby entry that matches the (flattened) game: listed while public and joinable.
+function lobbyUpdate(id, g, count) {
+  if (!g || g.visibility !== 'public' || g.status === 'over' || count <= 0 || count >= MAX_PLAYERS) {
     return { [`lobby/${id}`]: null }
   }
   return {
@@ -81,7 +113,7 @@ function lobbyUpdate(id, g) {
       hostName: g.hostName,
       host: g.host,
       createdAt: g.createdAt,
-      count: countOf(g),
+      count,
       status: g.status
     }
   }
@@ -90,71 +122,99 @@ function lobbyUpdate(id, g) {
 export async function createGame(db, visibility, name, playerName) {
   const id = db.newKey('games')
   const now = Date.now()
-  const game = {
-    visibility,
-    name: visibility === 'public' ? name : null,
-    host: db.uid,
-    hostName: playerName,
-    createdAt: now,
-    status: 'waiting',
-    players: { [db.uid]: { name: playerName, joinedAt: now, alive: true } }
-  }
-  await db.update({ [`games/${id}`]: game, ...lobbyUpdate(id, game) })
+  const meta = { visibility, host: db.uid, hostName: playerName, createdAt: now }
+  if (visibility === 'public') meta.name = name
+  await db.update({
+    [`games/${id}/meta`]: meta,
+    [`games/${id}/state`]: { status: 'waiting' },
+    [`games/${id}/players/${db.uid}`]: { name: playerName, joinedAt: now, alive: true, online: true, seat: 1 },
+    [`games/${id}/seats/1`]: db.uid,
+    ...lobbyUpdate(id, { ...meta, status: 'waiting' }, 1)
+  })
   return id
 }
 
-// Joins the game if needed, under `playerName`. Returns the game, or throws
-// a message (including CONGESTION when it's full).
+// Joins the game if needed, under `playerName`. Returns nothing, or throws a
+// message (including CONGESTION when it's full).
 export async function enterGame(db, id, playerName) {
-  const game = await db.get(`games/${id}`)
-  if (!game) throw new Error('This ether does not exist (any more).')
-  if (game.players?.[db.uid]) {
-    if (game.players[db.uid].name !== playerName) {
+  if (!isEtherId(id)) throw new Error('That is not a valid ether link.')
+  let g = flatten(await db.get(`games/${id}`))
+  // An ether everybody left is gone (its record stays behind).
+  if (!g || (!g.count && g.host !== db.uid)) throw new Error('This ether does not exist (any more).')
+  if (g.players[db.uid]) {
+    if (g.players[db.uid].name !== playerName) {
       await db.update({ [`games/${id}/players/${db.uid}/name`]: playerName })
     }
-    return game
+    return
   }
-  if (game.status === 'over') throw new Error('The battle in this ether is already over.')
-  if (countOf(game) >= MAX_PLAYERS) throw new Error(CONGESTION)
+  if (g.status === 'over') throw new Error('The battle in this ether is already over.')
+  if (g.count >= MAX_PLAYERS) throw new Error(CONGESTION)
 
-  const res = await db.transaction(`games/${id}`, (g) => {
-    if (!g) return g // Firebase may call this first with a stale null
-    if (g.players?.[db.uid] || g.status === 'over' || countOf(g) >= MAX_PLAYERS) return
-    g.players = { ...g.players, [db.uid]: { name: playerName, joinedAt: Date.now(), alive: true } }
-    if (g.status === 'waiting' && countOf(g) >= 2) g.status = 'playing'
-    return g
-  })
-  const g = res.value
-  if (!g) throw new Error('This ether does not exist (any more).')
-  if (!g.players?.[db.uid]) {
-    throw new Error(g.status === 'over' ? 'The battle in this ether is already over.' : CONGESTION)
+  // Claim a free seat together with the player entry. Only 32 seats exist,
+  // and the rules refuse a taken one, so two can't squeeze into the last.
+  for (let attempt = 0; ; attempt++) {
+    const seat = Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1).find((s) => !g.seats[s])
+    if (!seat) throw new Error(CONGESTION)
+    try {
+      if (db.mode === 'local' && (await db.get(`games/${id}/seats/${seat}`))) throw new Error('taken')
+      await db.update({
+        [`games/${id}/players/${db.uid}`]: { name: playerName, joinedAt: Date.now(), alive: true, online: true, seat },
+        [`games/${id}/seats/${seat}`]: db.uid
+      })
+      break
+    } catch (e) {
+      if (attempt >= 5) throw e
+      g = flatten(await db.get(`games/${id}`)) // someone took it: look again
+      if (g.status === 'over') throw new Error('The battle in this ether is already over.')
+    }
   }
-  await db.update(lobbyUpdate(id, g))
-  return g
+  const count = flatten(await db.get(`games/${id}`)).count
+  if (count >= 2) {
+    await db.transaction(`games/${id}/state`, (s) => {
+      if (!s) return s
+      if (s.status !== 'waiting') return
+      return { status: 'playing' }
+    })
+  }
+  await db.update(lobbyUpdate(id, { ...g, status: count >= 2 && g.status === 'waiting' ? 'playing' : g.status }, count))
 }
 
-// Leaving frees your slot. The last player out deletes the game; if only one
-// player is left in a battle, they win.
-export async function leaveGame(db, id) {
-  const res = await db.transaction(`games/${id}`, (g) => {
-    if (!g) return g
-    if (!g.players?.[db.uid]) return
-    delete g.players[db.uid]
-    const rest = playerList(g)
-    if (!rest.length) return null
-    if (g.status === 'playing') {
-      const alive = rest.filter((p) => p.alive)
-      if (alive.length <= 1) {
-        g.status = 'over'
-        g.winner = alive[0]?.uid || null
-      }
-    }
-    return g
+// Ends the battle if at most one player is left alive (the winner, or nobody).
+async function settle(db, id) {
+  const g = flatten(await db.get(`games/${id}`))
+  if (!g || g.status !== 'playing') return
+  const alive = playerList(g).filter((p) => p.alive)
+  if (alive.length > 1) return
+  await db.transaction(`games/${id}/state`, (s) => {
+    if (!s) return s
+    if (s.status !== 'playing') return
+    return alive.length ? { status: 'over', winner: alive[0].uid } : { status: 'over' }
   })
-  const g = res.value
+}
+
+// Leaving frees your seat. If only one player is left alive in a battle,
+// they win. (When the last player leaves, the ether's small record stays
+// behind; the rules don't let anyone delete a whole ether.)
+export async function leaveGame(db, id) {
+  const g = flatten(await db.get(`games/${id}`))
+  const me = g?.players[db.uid]
+  if (!me) return
+  const rest = playerList(g).filter((p) => p.uid !== db.uid)
+  if (g.status === 'playing') {
+    const alive = rest.filter((p) => p.alive)
+    if (alive.length <= 1) {
+      await db.update({
+        [`games/${id}/state`]: alive.length ? { status: 'over', winner: alive[0].uid } : { status: 'over' }
+      })
+      g.status = 'over'
+    }
+  }
   await db.update({
+    ...lobbyUpdate(id, g, rest.length),
+    [`games/${id}/players/${db.uid}`]: null,
+    [`games/${id}/seats/${me.seat}`]: null,
     [`ships/${id}/${db.uid}`]: null,
-    ...(g ? lobbyUpdate(id, g) : { [`lobby/${id}`]: null, [`missiles/${id}`]: null })
+    [`mag/${id}/${db.uid}`]: null
   })
 }
 
@@ -162,7 +222,7 @@ export async function leaveGame(db, id) {
 export async function ensureShip(db, id) {
   const path = `ships/${id}/${db.uid}`
   let slot = await db.get(path)
-  if (slot == null) {
+  if (!isSlot(slot)) {
     slot = SLOTS[Math.floor(Math.random() * SLOTS.length)]
     await db.update({ [path]: slot })
   }
@@ -173,47 +233,44 @@ export async function moveShip(db, id, slot) {
   await db.update({ [`ships/${id}/${db.uid}`]: slot })
 }
 
-// Fires on `slot`. The shooter removes the missile once every target has
-// had time to resolve it.
-export async function fire(db, id, slot) {
-  const path = `missiles/${id}/${db.newKey(`missiles/${id}`)}`
-  await db.update({ [path]: { by: db.uid, slot, at: Date.now() } })
-  setTimeout(() => db.update({ [path]: null }).catch(() => {}), HIDDEN_MS + WARNING_MS + 3000)
+// Fires on `slot`, with `left` rounds left in the magazine afterwards. The
+// rules check that against the refill rate (server time), so a cheater can't
+// fire faster than the magazine allows. The shooter deletes the missile once
+// every target has had time to resolve it.
+export async function fire(db, id, slot, left) {
+  const key = db.newKey(`missiles/${id}`)
+  const path = `missiles/${id}/${key}`
+  await db.update({
+    [path]: { by: db.uid, slot, at: db.TIMESTAMP },
+    [`mag/${id}/${db.uid}`]: { n: left, t: db.TIMESTAMP, k: key }
+  })
+  setTimeout(() => db.update({ [path]: null }).catch(() => {}), MISSILE_TTL_MS)
 }
 
 // Called by a player whose ship was hit by `killer`'s missile on `slot`.
-export async function die(db, id, killer, slot) {
-  await db.transaction(`games/${id}`, (g) => {
-    if (!g) return g
-    const me = g.players?.[db.uid]
-    if (!me?.alive || g.status !== 'playing') return
-    me.alive = false
-    g.kills = g.kills || {}
-    g.kills[db.newKey(`games/${id}/kills`)] = {
+export async function die(db, id, killer, killerName, myName, slot) {
+  await db.update({
+    [`games/${id}/players/${db.uid}/alive`]: false,
+    [`games/${id}/kills/${db.newKey(`games/${id}/kills`)}`]: {
       by: killer,
-      byName: g.players[killer]?.name || 'Someone',
+      byName: killerName,
       victim: db.uid,
-      victimName: me.name,
+      victimName: myName,
       slot,
-      at: Date.now()
+      at: db.TIMESTAMP
     }
-    const alive = playerList(g).filter((p) => p.alive)
-    if (alive.length === 1) {
-      g.status = 'over'
-      g.winner = alive[0].uid
-    }
-    return g
   })
+  await settle(db, id)
 }
 
 // Everybody else still alive has been offline for ABANDON_MS: we win.
 export async function claimVictory(db, id) {
-  await db.transaction(`games/${id}`, (g) => {
-    if (!g) return g
-    if (g.status !== 'playing' || !g.players?.[db.uid]?.alive) return
-    if (playerList(g).some((p) => p.uid !== db.uid && p.alive && p.online)) return
-    g.status = 'over'
-    g.winner = db.uid
-    return g
+  const g = flatten(await db.get(`games/${id}`))
+  if (!g || g.status !== 'playing' || !g.players[db.uid]?.alive) return
+  if (playerList(g).some((p) => p.uid !== db.uid && p.alive && p.online)) return
+  await db.transaction(`games/${id}/state`, (s) => {
+    if (!s) return s
+    if (s.status !== 'playing') return
+    return { status: 'over', winner: db.uid }
   })
 }

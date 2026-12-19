@@ -3,20 +3,32 @@
 import { initializeApp } from 'firebase/app'
 import { getAuth, signInAnonymously } from 'firebase/auth'
 import {
-  getDatabase, ref, get, set, update, runTransaction, onValue, push, onDisconnect
+  getDatabase, ref, get, set, update, runTransaction, onValue, push, onDisconnect,
+  serverTimestamp, connectDatabaseEmulator
 } from 'firebase/database'
 
-export async function connectFirebase(config) {
-  const app = initializeApp(config)
-  // Anonymous auth: no login screen, but every browser gets a stable uid,
-  // which the rules use to keep each player's ship position private.
-  const { user } = await signInAnonymously(getAuth(app))
+// `emulator` is only for tests (zw/test/): { host, port, uid } connects to the
+// local Firebase emulator as user `uid`, without signing in.
+export async function connectFirebase(config, emulator = null) {
+  const app = initializeApp(config, emulator ? `emulated-${emulator.uid}` : undefined)
   const db = getDatabase(app)
+  let uid
+  if (emulator) {
+    connectDatabaseEmulator(db, emulator.host, emulator.port, { mockUserToken: { sub: emulator.uid } })
+    uid = emulator.uid
+  } else {
+    // Anonymous auth: no login screen, but every browser gets a stable uid,
+    // which the rules use to keep each player's ship position private.
+    uid = (await signInAnonymously(getAuth(app))).user.uid
+  }
   const r = (path) => ref(db, path)
 
   return {
-    mode: 'firebase',
-    uid: user.uid,
+    mode: emulator ? 'emulator' : 'firebase',
+    uid,
+    // Placeholder for "the server's clock", filled in by the database.
+    TIMESTAMP: serverTimestamp(),
+    close: () => import('firebase/app').then(({ deleteApp }) => deleteApp(app)),
     async get(path) {
       return (await get(r(path))).val()
     },

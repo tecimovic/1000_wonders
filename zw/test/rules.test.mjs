@@ -1,0 +1,231 @@
+// Tests zw/database.rules.json with the real game code (zw/src/game.js),
+// against the Firebase Realtime Database emulator. Run: npm run test:zw-rules
+// (it starts the emulator, runs this, and stops it; needs Java).
+import { connectFirebase } from '../src/net/firebaseDb.js'
+import { adminRecord, adminLogin, isAdmin, nukeEther, wipeEtherverse } from '../src/admin.js'
+import {
+  createGame, enterGame, leaveGame, ensureShip, fire, die, flatten, MAX_PLAYERS, CONGESTION
+} from '../src/game.js'
+
+const config = { apiKey: 'demo', projectId: 'demo-zw', databaseURL: 'http://127.0.0.1:9000?ns=demo-zw-default-rtdb' }
+const users = {}
+async function as(uid) {
+  users[uid] ||= await connectFirebase({ ...config }, { host: '127.0.0.1', port: 9000, uid })
+  return users[uid]
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+let passed = 0
+let failed = 0
+function check(ok, what) {
+  if (ok) passed++
+  else failed++
+  console.log(`${ok ? '  ok ' : 'FAIL '} ${what}`)
+}
+async function allowed(what, fn) {
+  try {
+    await fn()
+    check(true, what)
+  } catch (e) {
+    check(false, `${what}  (refused: ${e.message.split('\n')[0]})`)
+  }
+}
+async function denied(what, fn) {
+  try {
+    await fn()
+    check(false, `${what}  (was ALLOWED)`)
+  } catch (e) {
+    check(/permission/i.test(e.message), `${what}${/permission/i.test(e.message) ? '' : `  (other error: ${e.message})`}`)
+  }
+}
+
+const alice = await as('alice')
+const bob = await as('bob')
+const carol = await as('carol')
+const mallory = await as('mallory') // not in the ether: an outsider
+
+console.log('Honest flow')
+let g
+await allowed('Alice creates a public ether', async () => (g = await createGame(alice, 'public', 'Ether 1', 'Alice')))
+await allowed('Bob joins', () => enterGame(bob, g, 'Bob'))
+await allowed('Carol joins mid-battle', () => enterGame(carol, g, 'Carol'))
+const state = flatten(await alice.get(`games/${g}`))
+check(state.status === 'playing' && state.count === 3, `the battle is on with 3 nodes (${state.status}, ${state.count})`)
+check((await alice.get(`lobby/${g}`))?.count === 3, 'the lobby says 3 nodes')
+await allowed('everyone places a ship', async () => { for (const u of [alice, bob, carol]) await ensureShip(u, g) })
+await allowed('Alice fires a burst of 5 (full magazine)', async () => {
+  for (let n = 4; n >= 0; n--) await fire(alice, g, 15, n)
+})
+
+console.log('Magazine is enforced by the server')
+await denied('a 6th missile right away', () => fire(alice, g, 15, 0))
+await sleep(1100)
+await allowed('one more after a 1 s refill', () => fire(alice, g, 15, 0))
+await denied('Bob claims a full magazine on every shot', async () => {
+  await fire(bob, g, 12, 4)
+  await fire(bob, g, 12, 4)
+})
+
+console.log('Forged missiles')
+const key = () => alice.newKey('x')
+// A forged missile written straight to the database, with valid magazine
+// bookkeeping (so it's refused for the forgery, not for the bookkeeping).
+const shot = (u, m, k = key()) => u.update({
+  [`missiles/${g}/${k}`]: m,
+  [`mag/${g}/${u.uid}`]: { n: 4, t: u.TIMESTAMP, k }
+})
+await sleep(5100) // refill everyone
+await denied('Bob fires a missile in Alice\'s name', () => shot(bob, { by: 'alice', slot: 14, at: bob.TIMESTAMP }))
+await denied('channel 99', () => shot(bob, { by: 'bob', slot: 99, at: bob.TIMESTAMP }))
+await denied('channel "<img onerror>"', () => shot(bob, { by: 'bob', slot: '<img src=x onerror=alert(1)>', at: bob.TIMESTAMP }))
+await denied('an extra field', () => shot(bob, { by: 'bob', slot: 14, at: bob.TIMESTAMP, evil: 'x'.repeat(1000) }))
+await denied('a made-up timestamp', () => shot(bob, { by: 'bob', slot: 14, at: 1 }))
+await denied('a missile without the magazine bookkeeping', () =>
+  bob.update({ [`missiles/${g}/${key()}`]: { by: 'bob', slot: 14, at: bob.TIMESTAMP } }))
+await denied('an outsider fires into the ether', () => shot(mallory, { by: 'mallory', slot: 14, at: mallory.TIMESTAMP }))
+await denied('a flood of 1,000 missiles in one write', () => {
+  const keys = Array.from({ length: 1000 }, key)
+  const u = { [`mag/${g}/bob`]: { n: 4, t: bob.TIMESTAMP, k: keys[0] } }
+  keys.forEach((k, i) => (u[`missiles/${g}/${k}`] = { by: 'bob', slot: 11 + (i % 16), at: bob.TIMESTAMP }))
+  return bob.update(u)
+})
+await allowed('Bob fires one honest missile', () => fire(bob, g, 14, 4))
+const someKey = Object.entries(await bob.get(`missiles/${g}`) || {}).find(([, m]) => m.by === 'alice')?.[0]
+await denied('Bob deletes Alice\'s missile', () => bob.update({ [`missiles/${g}/${someKey}`]: null }))
+
+console.log('Rewriting the ether')
+await denied('Bob renames Alice', () => bob.update({ [`games/${g}/players/alice/name`]: 'Loser' }))
+await denied('Bob kills Alice', () => bob.update({ [`games/${g}/players/alice/alive`]: false }))
+await denied('Bob removes Carol', () => bob.update({ [`games/${g}/players/carol`]: null }))
+await denied('Bob records a fake kill of Alice', () =>
+  bob.update({ [`games/${g}/kills/${key()}`]: { by: 'bob', byName: 'Bob', victim: 'alice', victimName: 'Alice', slot: 12, at: bob.TIMESTAMP } }))
+await denied('Bob renames the ether', () => bob.update({ [`games/${g}/meta/name`]: 'Bob rules' }))
+await denied('Bob resets the battle to "waiting"', () => bob.update({ [`games/${g}/state`]: { status: 'waiting' } }))
+await denied('Bob crowns a dead or absent winner', () => bob.update({ [`games/${g}/state`]: { status: 'over', winner: 'mallory' } }))
+await denied('Bob deletes the whole ether', () => bob.update({ [`games/${g}`]: null }))
+await denied('Bob grabs extra seats', () => bob.update({ [`games/${g}/seats/7`]: 'bob' }))
+await denied('Bob takes Carol\'s seat', async () => {
+  const s = (await bob.get(`games/${g}/players/carol`)).seat
+  await bob.update({ [`games/${g}/seats/${s}`]: 'bob', [`games/${g}/players/bob/seat`]: s })
+})
+await denied('an outsider squats a seat', () => mallory.update({ [`games/${g}/seats/9`]: 'mallory' }))
+await denied('Bob stores junk in the ether', () => bob.update({ [`games/${g}/junk`]: 'x'.repeat(10000) }))
+await denied('Bob stores junk at the top level', () => bob.update({ junk: 'x' }))
+await denied('Bob gives himself a 10,000-character name', () => bob.update({ [`games/${g}/players/bob/name`]: 'B'.repeat(10000) }))
+await denied('Bob reads Alice\'s ship position', () => bob.get(`ships/${g}/alice`))
+await denied('Bob puts his ship on channel 42', () => bob.update({ [`ships/${g}/bob`]: 42 }))
+await denied('an outsider forges a lobby entry', () =>
+  mallory.update({ [`lobby/${g}`]: { name: 'Free stuff', hostName: 'x', host: 'x', createdAt: 1, count: 1, status: 'waiting' } }))
+await denied('an outsider deletes the lobby entry', () => mallory.update({ [`lobby/${g}`]: null }))
+await allowed('Bob renames himself (his own entry)', () => bob.update({ [`games/${g}/players/bob/name`]: 'Bobby' }))
+await allowed('Bob goes offline and back online', async () => {
+  await bob.update({ [`games/${g}/players/bob/online`]: false })
+  await bob.update({ [`games/${g}/players/bob/online`]: true })
+})
+await denied('Bob marks Alice offline', () => bob.update({ [`games/${g}/players/alice/online`]: false }))
+await allowed('Bob says who he is on the site', () => bob.update({ ['online/bob']: { name: 'Bobby' } }))
+await denied('Bob speaks for Alice on the site', () => bob.update({ ['online/alice']: { name: 'Hacked' } }))
+
+console.log('Death and victory')
+await allowed('Carol is hit and records her own death', () => die(carol, g, 'bob', 'Bobby', 'Carol', 14))
+await denied('Carol comes back to life', () => carol.update({ [`games/${g}/players/carol/alive`]: true }))
+await denied('Carol records a second death', () =>
+  carol.update({ [`games/${g}/kills/${key()}`]: { by: 'bob', byName: 'Bobby', victim: 'carol', victimName: 'Carol', slot: 14, at: carol.TIMESTAMP } }))
+await denied('dead Carol fires', () => fire(carol, g, 14, 4))
+await allowed('Alice is hit: Bob is the last node standing', () => die(alice, g, 'bob', 'Bobby', 'Alice', 15))
+const end = flatten(await bob.get(`games/${g}`))
+check(end.status === 'over' && end.winner === 'bob', `the ether is over, Bob won (${end.status}, ${end.winner})`)
+await denied('Mallory tries to join a finished battle', () =>
+  mallory.update({ [`games/${g}/players/mallory`]: { name: 'M', joinedAt: 1, alive: true, seat: 9 }, [`games/${g}/seats/9`]: 'mallory' }))
+await allowed('everyone leaves', async () => {
+  await leaveGame(carol, g)
+  await leaveGame(alice, g)
+  await leaveGame(bob, g)
+})
+const left = flatten(await bob.get(`games/${g}`))
+await denied('a player who left can\'t sneak back via the online flag', () =>
+  bob.update({ [`games/${g}/players/bob/online`]: true }))
+check(left.count === 0 && Object.keys(left.seats).length === 0 && (await bob.get(`lobby/${g}`)) === null, 'nobody is left, all seats are free, the lobby entry is gone')
+try {
+  await enterGame(mallory, g, 'Mallory')
+  check(false, 'an empty ether counts as gone')
+} catch (e) {
+  check(/does not exist/.test(e.message), `an empty ether counts as gone: "${e.message}"`)
+}
+
+console.log(`The ${MAX_PLAYERS}-node cap is enforced by the server`)
+const p = await createGame(alice, 'private', null, 'Alice')
+for (let i = 1; i < MAX_PLAYERS; i++) {
+  const u = await as(`bot${i}`)
+  await enterGame(u, p, `Bot ${i}`)
+}
+check(flatten(await alice.get(`games/${p}`)).count === MAX_PLAYERS, `${MAX_PLAYERS} nodes in`)
+await denied('a 33rd node writes itself in directly (seat 33)', () =>
+  mallory.update({ [`games/${p}/players/mallory`]: { name: 'M', joinedAt: 1, alive: true, seat: 33 }, [`games/${p}/seats/33`]: 'mallory' }))
+await denied('a 33rd node writes itself in without a seat', () =>
+  mallory.update({ [`games/${p}/players/mallory`]: { name: 'M', joinedAt: 1, alive: true } }))
+try {
+  await enterGame(mallory, p, 'Mallory')
+  check(false, 'the game code refuses a 33rd node')
+} catch (e) {
+  check(e.message === CONGESTION, `the game code says: "${e.message}"`)
+}
+
+console.log('Etherverse administration')
+// As the database owner (bypassing the rules), like the Firebase console.
+const owner = async (path, method = 'GET', body) =>
+  (await fetch(`http://127.0.0.1:9000/${path}.json?ns=demo-zw-default-rtdb`, {
+    method, headers: { Authorization: 'Bearer owner' }, body: body && JSON.stringify(body)
+  })).json()
+await owner('zigbeeWarsAdmin', 'PUT', await adminRecord('test-password', 1000))
+globalThis.document = { cookie: '' } // admin.js keeps a cookie; Node has none
+globalThis.location = { protocol: 'http:' }
+const dave = await as('dave')
+const e1 = await createGame(alice, 'public', 'Doomed 1', 'Alice')
+await enterGame(bob, e1, 'Bob')
+const e2 = await createGame(carol, 'private', null, 'Carol')
+// Bob's browser marks him offline when it disconnects (like GameView does).
+bob.whileConnected(`games/${e1}/players/bob/online`, true, false)
+await sleep(300)
+await denied('a non-admin lists all ethers', () => mallory.get('games'))
+await denied('a non-admin reads the admin key', () => mallory.get('zigbeeWarsAdmin/key'))
+await denied('a non-admin nukes an ether', () => nukeEther(mallory, e1))
+await denied('a non-admin wipes the etherverse', () => wipeEtherverse(mallory))
+try {
+  await adminLogin(mallory, 'emberNever', '/zw/')
+  check(false, 'a wrong password logs in')
+} catch (e) {
+  check(e.message === 'Wrong password.', `a wrong password is refused: "${e.message}"`)
+}
+await denied('a forged session without the right proof', () =>
+  mallory.update({ ['zigbeeWarsAdmin/sessions/mallory']: { proof: 'guess', at: mallory.TIMESTAMP } }))
+await denied('a forged session with a missing proof', () =>
+  mallory.update({ ['zigbeeWarsAdmin/sessions/mallory']: { at: mallory.TIMESTAMP } }))
+await allowed('the right password logs in', () => adminLogin(dave, 'test-password', '/zw/'))
+check(await isAdmin(dave), 'the admin is recognized')
+await denied('the admin can\'t read the key either', () => dave.get('zigbeeWarsAdmin/key'))
+await denied('someone reads the admin\'s session (and its proof)', () => mallory.get('zigbeeWarsAdmin/sessions/dave'))
+await denied('someone takes over the admin\'s session', () => mallory.update({ ['zigbeeWarsAdmin/sessions/dave']: null }))
+await denied('the admin edits an ether instead of deleting it', () => dave.update({ [`games/${e1}/meta/name`]: 'Mine now' }))
+check(Object.keys((await dave.get('games')) || {}).includes(e2), 'the admin sees private ethers too')
+await allowed('the admin nukes an ether', () => nukeEther(dave, e1))
+check((await dave.get(`games/${e1}`)) === null && (await dave.get(`lobby/${e1}`)) === null, 'the ether and its lobby entry are gone')
+await bob.close() // Bob's tab closes after his ether was nuked
+await sleep(500)
+check((await owner(`games/${e1}`)) === null, 'Bob\'s goodbye ("offline") doesn\'t leave a ghost of the nuked ether')
+await allowed('the admin wipes the etherverse', () => wipeEtherverse(dave))
+const left2 = Object.keys((await owner('')) || {})
+check(left2.length === 1 && left2[0] === 'zigbeeWarsAdmin', `only zigbeeWarsAdmin is left (${left2.join(', ')})`)
+await owner('zigbeeWarsAdmin/sessions/dave/at', 'PUT', Date.now() - 6 * 3600 * 1000 - 1000)
+const e3 = await createGame(alice, 'public', 'Survivor', 'Alice')
+await denied('6 hours later, the admin login has expired', () => nukeEther(dave, e3))
+const eve = await as('eve')
+await enterGame(eve, e3, 'Eve')
+eve.whileConnected(`games/${e3}/players/eve/online`, true, false)
+await sleep(300)
+await eve.close()
+await sleep(500)
+check((await owner(`games/${e3}/players/eve/online`)) === false, 'control: in a living ether, the same goodbye does land')
+
+console.log(`\n${passed} passed, ${failed} failed`)
+process.exit(failed ? 1 : 0)

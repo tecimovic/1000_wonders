@@ -102,10 +102,15 @@ zw/                 "Zigbee Wars 2.0": an online multiplayer game on Firebase. �
   vite.config.js,
   favicon.svg
   database.rules.json   Firebase Realtime Database rules (paste into console).
+  firebase.json     Emulator config, for the rules tests.
+  test/rules.test.mjs   Tests the rules with the real game code (see below).
+  scripts/admin-setup.mjs   Makes the zigbeeWarsAdmin record (admin password).
   src/
     App.vue           Menu: your name, New public/private game, lobby.
     playerName.js     The player-name cookie.
     components/GameView.vue   One game: waiting, the 16 channels, result.
+    components/AdminView.vue  Etherverse administration (password, ethers, wipe).
+    admin.js          Admin login (PBKDF2 proof), nuke an ether, wipe.
     game.js           Game logic and data layout (on the db interface below).
     firebaseConfig.js The Firebase web config (public, not a secret).
     net/              connect.js picks firebaseDb.js, or localDb.js (a fake:
@@ -422,24 +427,82 @@ our own Z-with-radio-waves, *not* the official Zigbee logo (that's a
 trademark of the Connectivity Standards Alliance).
 
 Backend: **Firebase Realtime Database** with anonymous auth (no login; every
-browser gets a stable uid). The data layout is documented at the top of
-`zw/src/game.js`. Missiles in flight live under `missiles/<game>` (apart
-from the game, so heavy fire doesn't slow down the transactions for joining
-and dying); the shooter deletes each one after a few seconds. Each ship's
-channel is stored under `ships/<game>/<uid>`, readable only by its owner, so
-*every target's* own browser times each missile and reports its own death
-(`die`): nobody can peek at other ships. A player who joins mid-battle
-ignores missiles already in the air. The rules in `zw/database.rules.json`
-enforce the privacy of ships; they don't enforce the magazine or the game
-logic, so a determined cheater with devtools could cheat. It's a hobby
-project.
+browser gets a stable uid), project `zigbee-wars`. The data layout is
+documented at the top of `zw/src/game.js`. It's split into small pieces
+(`meta`, `state`, `players/<uid>`, `seats/<n>`, `kills`, `missiles`, `mag`)
+so that **`zw/database.rules.json` can check every write**:
+
+- You can only write your own player entry; dead players stay dead; only the
+  victim records their death; `meta` is written once; `state` only moves
+  forward (waiting → playing → over), and a winner must be alive.
+- The 32-player cap is 32 **seats**: joining claims a free seat together with
+  the player entry, so the server enforces the cap even under races.
+- A missile must be yours, on channel 11–26, stamped with the server's
+  time, with nothing else in it, and come with your **magazine record**
+  (`mag/<game>/<uid>`: rounds left, server time, and the missile's key). The
+  rules check the magazine against the refill rate (with 0.5 s of slack for
+  network jitter) and allow exactly one missile per write.
+- Ship positions (`ships/<game>/<uid>`) are readable only by their owner, so
+  *every target's* own browser times each missile and reports its own death.
+- Names and fields have size limits, and nothing else can be stored
+  anywhere.
+
+The client also defends itself: it ignores malformed missiles and missiles
+from non-players, tracks at most 200 incoming missiles, and times them all
+in one loop (a flood of 5,000 forged missiles leaves the page responsive).
+`?ether=` must be a plain key (`isEtherId`). Nothing from the database is
+ever rendered as HTML.
+
+What the rules *can't* stop (inherent to the design, fine for a hobby
+game): a cheater can refuse to report their own death (only they know where
+their ship is), declare game over with themselves as winner, or leave and
+rejoin as a fresh ship. Ethers aren't deleted: when the last player leaves,
+a few hundred bytes stay behind, and an empty ether counts as gone.
+
+**Testing the rules:** `npm run test:zw-rules` starts the Firebase database
+emulator (via `npx firebase-tools@16.0.0`; needs Java), runs
+`zw/test/rules.test.mjs` (honest flows plus every attack we thought of:
+forged and flooded missiles, rewriting others, seat grabbing, junk, ...),
+and stops it. Run it after every change to the rules or to how `game.js`
+writes data. After a change, paste the rules into the Firebase console
+(Realtime Database → Rules).
 
 Note: Firebase's free (Spark) plan allows 100 simultaneous connections for
 the whole database (all ethers together), so three full 32-node ethers at
 once is about the limit before it needs the paid plan.
 
+**Etherverse administration.** The "Etherverse administration" button
+(top right of the menu, or `/zw/?admin`) asks for the admin password and
+then lists every ether (public, private, and empty leftovers), with a
+Delete button each, and a big red "Wipe the etherverse!" that deletes
+everything in the database except `zigbeeWarsAdmin`. Players in a deleted
+ether see "Etherverse god nuked your ether!" (GameView treats an ether
+vanishing as a nuke, since only admins can delete one). A login lasts 6
+hours (`ADMIN_MS`, and `21600000` in the rules): the `zwAdmin` cookie
+(`Path=/zw/`) remembers until when, and the real check is the session in
+the database.
+
+The password is stored nowhere. The rules can only compare values, not
+decrypt or hash, so `zigbeeWarsAdmin` holds a public salt and iteration
+count, and an unreadable `key`: the PBKDF2-SHA256 hash of the password.
+The browser computes the same hash from the typed password and writes it to
+`zigbeeWarsAdmin/sessions/<uid>`, which the rules accept only if it equals
+`key`; admin rights in the rules = a session younger than 6 hours (details
+at the top of `zw/src/admin.js`). The rules tests cover all of this,
+including expiry. **To set or change the password:** `node
+zw/scripts/admin-setup.mjs > file.json` (it asks for the password), import
+the file in the Firebase console (Realtime Database → Data → ⋮ → Import
+JSON; at the root this replaces the whole database), then delete the file.
+Never commit it: its `key` works as an admin login. The password is not in
+the repo; ask the owner.
+
 In dev, `window.__swDb` is the database connection (for scripted tests:
 e.g. filling a game with fake players).
+
+The config is filled in (project `zigbee-wars`), so `npm run dev` plays
+against the **real** database too. For offline work, temporarily empty
+`databaseURL` to get local demo mode, or, in dev, open `/zw/?localdb`:
+that tab (its session) then uses the local fake (scripted tests use this).
 
 The Firebase web config in `zw/src/firebaseConfig.js` is public by design
 (it's not a secret; the rules protect the data). While it's empty, the game
@@ -478,6 +541,7 @@ The order in the file is the order on the page.
 | `npm run dev:lg`, `npm run dev:train`, `npm run dev:billy`, `npm run dev:tommix`, `npm run dev:zw` | Dev server for a single app. |
 | `npm run build` | Build the landing page and every app into `dist/`. |
 | `npm run preview` | Serve the built `dist/` locally, the way the server does. |
+| `npm run test:zw-rules` | Test Zigbee Wars' database rules in the Firebase emulator (needs Java). |
 | `./deploy` | Build, then FTP-upload `dist/` to platycore.com. Needs the `DG_FTP_USERNAME` and `DG_FTP_PASSWORD` environment variables. |
 
 `deploy` walks every folder in `dist/`, so new apps get uploaded without

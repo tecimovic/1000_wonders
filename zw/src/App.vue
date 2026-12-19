@@ -5,6 +5,9 @@
       <span v-if="db?.mode === 'local'" class="mode" title="Firebase is not configured yet">
         local demo mode: open a second tab to play against yourself
       </span>
+      <button v-if="db && !gameId && !adminOpen" class="ghost god" @click="openAdmin">
+        Etherverse administration
+      </button>
     </header>
 
     <main v-if="connectError" class="panel">
@@ -26,6 +29,7 @@
       :player-name="playerName"
       @leave="goMenu"
     />
+    <AdminView v-else-if="adminOpen" :db="db" :base="BASE" @close="goMenu" />
 
     <main v-else class="panel">
       <img class="logo" src="../favicon.svg" alt="" />
@@ -98,6 +102,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import GameView from './components/GameView.vue'
+import AdminView from './components/AdminView.vue'
 import { connect } from './net/connect.js'
 import { createGame, defaultRoomName, defaultPlayerName, NAME_MAX, PLAYER_NAME_MAX, MAX_PLAYERS } from './game.js'
 import { loadPlayerName, savePlayerName } from './playerName.js'
@@ -121,6 +126,7 @@ const connectError = ref('')
 const menuError = ref('')
 const busy = ref(false)
 const gameId = ref(readGameId())
+const adminOpen = ref(readAdmin())
 const lobbyRaw = ref(null)
 const roomName = ref('')
 const defaultName = computed(() => defaultRoomName(lobbyRaw.value))
@@ -142,6 +148,13 @@ function saveName() {
   announce()
 }
 
+function readAdmin() {
+  return new URLSearchParams(location.search).has('admin')
+}
+function openAdmin() {
+  history.pushState({}, '', `${BASE}?admin`)
+  adminOpen.value = true
+}
 function readGameId() {
   const q = new URLSearchParams(location.search)
   return q.get('ether') || q.get('game') // ?game= was the old name
@@ -167,6 +180,7 @@ function openGame(id) {
 function goMenu() {
   history.pushState({}, '', BASE)
   gameId.value = null
+  adminOpen.value = false
 }
 
 async function newGame(visibility) {
@@ -183,7 +197,10 @@ async function newGame(visibility) {
   }
 }
 
-const onPop = () => (gameId.value = readGameId())
+const onPop = () => {
+  gameId.value = readGameId()
+  adminOpen.value = readAdmin()
+}
 let stopLobby = null
 let clock = null
 
@@ -276,6 +293,7 @@ h2 { font-family: var(--heading); letter-spacing: 0.04em; }
 .top { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; padding: 0.8rem 0; }
 .back { color: var(--dim); text-decoration: none; }
 .back:hover { color: var(--text); }
+.god { margin-left: auto; padding: 0.4rem 0.8rem; font-size: 0.85rem; }
 .mode {
   font-size: 0.8rem; color: var(--dim); border: 1px dashed var(--line);
   border-radius: 4px; padding: 0.15rem 0.5rem;

@@ -58,6 +58,8 @@ export function connectLocal() {
   return {
     mode: 'local',
     uid,
+    // Placeholder for "the server's clock", filled in by localWorker.js.
+    TIMESTAMP: { '.sv': 'timestamp' },
     async get(path) {
       return (await call({ op: 'get', path })).value
     },

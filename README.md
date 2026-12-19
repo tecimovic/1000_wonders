@@ -54,7 +54,8 @@ Vue 3 apps:
   magazine holds 5 missiles: fire them as fast as you like, then wait while
   it refills, one per second. An incoming missile shows up half a second
   before it strikes, so if it's on your channel, move! Last node standing
-  wins. Past 32 players, the ether is congested. Runs on Firebase.
+  wins. Past 32 players, the ether is congested. Runs on Firebase. An
+  etherverse god (behind a password) can delete ethers, or wipe them all.
 
 The repo also keeps a few notes and assets about that Minecraft world.
 

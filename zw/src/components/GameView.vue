@@ -1,7 +1,12 @@
 <template>
   <main class="game">
     <template v-if="error">
-      <p class="error big">{{ error }}</p>
+      <div v-if="error === NUKED" class="nuked" role="alert">
+        <span class="boom" aria-hidden="true"></span>
+        <p class="error big">{{ error }}</p>
+        <p class="dim">The etherverse administration deleted this ether, battle and all.</p>
+      </div>
+      <p v-else class="error big">{{ error }}</p>
       <button class="ghost" @click="leave">Back to menu</button>
     </template>
     <p v-else-if="!game || !me">Tuning in…</p>
@@ -143,8 +148,14 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   SLOTS, HIDDEN_MS, WARNING_MS, MAG_SIZE, REFILL_MS, MAX_PLAYERS, ABANDON_MS,
-  playerList, enterGame, leaveGame, ensureShip, moveShip, fire, die, claimVictory
+  playerList, flatten, isSlot, enterGame, leaveGame, ensureShip, moveShip, fire, die, claimVictory
 } from '../game.js'
+import { NUKED } from '../admin.js'
+
+// At most this many incoming missiles are tracked at once (32 players with
+// full magazines is 155); anything beyond is ignored, so a flood of forged
+// missiles can't freeze the page.
+const MAX_TRACKED = 200
 
 const props = defineProps({ db: Object, gameId: String, base: String, playerName: String })
 const emit = defineEmits(['leave'])
@@ -189,7 +200,7 @@ const statusClass = computed(() => ({
 const incomingSlots = computed(() => [...new Set(Object.values(incoming.value))].sort((a, b) => a - b))
 const outgoingAt = (slot) =>
   Object.entries(missiles.value || {})
-    .filter(([, m]) => m.by === uid && m.slot === slot)
+    .filter(([, m]) => m?.by === uid && m.slot === slot)
     .map(([key]) => key)
 const abandonLeft = computed(() => Math.max(0, Math.ceil((abandonAt.value - now.value) / 1000)))
 
@@ -234,9 +245,10 @@ function takeRound() {
 async function onFire() {
   if (!canFire.value || !takeRound()) return
   try {
-    await fire(props.db, props.gameId, ship.value)
-  } catch (e) {
-    error.value = e.message
+    await fire(props.db, props.gameId, ship.value, ammo.value)
+  } catch {
+    // The database refused it (e.g. the rules think the magazine is empty).
+    note.value = 'Your missile jammed in the launcher. Try again.'
   }
 }
 
@@ -265,57 +277,82 @@ let stopPresence = null
 let stopLobby = null
 let leaving = false
 let firstMissiles = true
-const tracked = new Set() // keys of missiles we've seen (timing or ignored)
-let timers = []
+const seen = new Set() // keys of missiles we've looked at (tracked or ignored)
+let flights = [] // incoming missiles in the air: { key, by, slot, appear, strike, wasThere, shown }
+let loop = null
 let abandonTimer = null
 let clock = null
+let dying = false
 
-function clearTimers() {
-  timers.forEach(clearTimeout)
-  timers = []
+function clearFlights() {
+  flights = []
   incoming.value = {}
+  if (loop) clearInterval(loop)
+  loop = null
 }
 
-// A missile flies at us: unseen, then visible for WARNING_MS, then it strikes
-// wherever our ship is at that moment. Only we know, so we report a hit.
-function trackIncoming(key, m) {
-  tracked.add(key)
-  let wasThere = false
-  timers.push(setTimeout(() => {
-    incoming.value = { ...incoming.value, [key]: m.slot }
-    wasThere = ship.value === m.slot
-  }, HIDDEN_MS))
-  timers.push(setTimeout(async () => {
-    const { [key]: _gone, ...rest } = incoming.value
-    incoming.value = rest
-    if (!canAct.value) return
-    const who = nameOf(m.by)
-    if (ship.value === m.slot) {
-      try {
-        await die(props.db, props.gameId, m.by, m.slot)
-      } catch (e) {
-        error.value = e.message
-      }
-    } else if (wasThere) {
-      note.value = `You dodged ${who}'s missile on CH ${m.slot}. Smooth.`
-    } else {
-      note.value = `${who}'s missile on CH ${m.slot} missed you.`
+// One loop for all incoming missiles (not a timer each): every missile flies
+// unseen until `appear`, is visible until `strike`, then strikes wherever our
+// ship is at that moment. Only we know where that is, so we report a hit.
+function stepFlights() {
+  const t = performance.now()
+  let changed = false
+  const landed = []
+  for (const f of flights) {
+    if (!f.shown && t >= f.appear) {
+      f.shown = true
+      f.wasThere = ship.value === f.slot
+      changed = true
     }
-  }, HIDDEN_MS + WARNING_MS))
+    if (t >= f.strike) landed.push(f)
+  }
+  if (landed.length) {
+    flights = flights.filter((f) => t < f.strike)
+    changed = true
+  }
+  if (changed) {
+    incoming.value = Object.fromEntries(flights.filter((f) => f.shown).map((f) => [f.key, f.slot]))
+  }
+  for (const f of landed) strike(f)
+  if (!flights.length) clearFlights()
+}
+
+async function strike(f) {
+  if (!canAct.value || dying) return
+  const who = nameOf(f.by)
+  if (ship.value === f.slot) {
+    dying = true
+    try {
+      await die(props.db, props.gameId, f.by, who, me.value.name, f.slot)
+    } catch (e) {
+      error.value = e.message
+    }
+  } else if (f.wasThere) {
+    note.value = `You dodged ${who}'s missile on CH ${f.slot}. Smooth.`
+  } else {
+    note.value = `${who}'s missile on CH ${f.slot} missed you.`
+  }
 }
 
 function onMissiles(ms) {
-  missiles.value = ms || {}
+  missiles.value = ms && typeof ms === 'object' ? ms : {}
   if (firstMissiles) {
     // Missiles already in the air when we arrived aren't aimed at us.
-    Object.keys(missiles.value).forEach((k) => tracked.add(k))
+    Object.keys(missiles.value).forEach((k) => seen.add(k))
     firstMissiles = false
     return
   }
   if (!canAct.value) return
+  const t = performance.now()
   for (const [key, m] of Object.entries(missiles.value)) {
-    if (m.by !== uid && !tracked.has(key)) trackIncoming(key, m)
+    if (seen.has(key)) continue
+    seen.add(key)
+    // Only well-formed missiles from someone else in this ether count.
+    if (!m || m.by === uid || !isSlot(m.slot) || !game.value?.players?.[m.by]) continue
+    if (flights.length >= MAX_TRACKED) continue
+    flights.push({ key, by: m.by, slot: m.slot, appear: t + HIDDEN_MS, strike: t + HIDDEN_MS + WARNING_MS, shown: false })
   }
+  if (flights.length && !loop) loop = setInterval(stepFlights, 30)
 }
 
 // If every other living player is offline, win after ABANDON_MS.
@@ -336,11 +373,14 @@ function checkAbandoned() {
   }
 }
 
-function onGame(g) {
+function onGame(raw) {
   if (leaving) return
+  const g = flatten(raw)
   if (!g) {
-    error.value = 'This ether was cancelled.'
+    // Ethers are never deleted, except by the etherverse administration.
+    error.value = NUKED
     game.value = null
+    cleanup() // stop listening and stop the "I'm online" writes
     return
   }
   game.value = g
@@ -366,14 +406,14 @@ function onGame(g) {
     stopLobby = null
   }
 
-  if (g.status !== 'playing' || !g.players[uid].alive) clearTimers()
+  if (g.status !== 'playing' || !g.players[uid].alive) clearFlights()
   checkAbandoned()
 }
 
 async function cleanup() {
   if (leaving) return
   leaving = true
-  clearTimers()
+  clearFlights()
   clearTimeout(abandonTimer)
   clearInterval(clock)
   if (raf) cancelAnimationFrame(raf)
@@ -414,6 +454,16 @@ onUnmounted(cleanup)
 <style scoped>
 .game { text-align: center; padding-top: 1rem; }
 .big { font-size: 1.3rem; margin-top: 3rem; }
+.nuked .big { margin-top: 1rem; font: 700 2rem var(--heading); letter-spacing: 0.06em; text-transform: uppercase; }
+.dim { color: var(--dim); }
+.boom {
+  display: block; width: 9rem; height: 9rem; margin: 2rem auto 0;
+  background: radial-gradient(circle closest-side, #fff 0 14%, var(--amber) 34%, var(--red) 68%, var(--red-deep));
+  clip-path: polygon(50% 0, 61% 30%, 95% 15%, 72% 45%, 100% 60%, 68% 66%, 78% 100%, 50% 76%, 22% 100%, 32% 66%, 0 60%, 28% 45%, 5% 15%, 39% 30%);
+  animation: boom 0.6s ease-out;
+}
+@keyframes boom { from { transform: scale(0.1) rotate(-40deg); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .boom { animation: none; } }
 .roomname {
   margin: 0 0 0.6rem; font: 700 1.1rem var(--heading); letter-spacing: 0.12em;
   text-transform: uppercase; color: var(--dim); overflow-wrap: anywhere;
