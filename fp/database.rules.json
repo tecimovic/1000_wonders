@@ -1,0 +1,53 @@
+{
+  "rules": {
+    "men": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && (auth.uid === $uid || (!newData.exists() && data.child('seen').isNumber() && data.child('seen').val() < now - 120000))",
+        ".validate": "newData.hasChildren(['name', 'look', 'x', 'z', 'seen'])",
+        "name": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+        },
+        "look": {
+          ".validate": "newData.hasChildren(['face', 'skin', 'hair', 'pattern', 'shirt', 'pants', 'hat'])",
+          "face": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 7 && newData.val() % 1 === 0"
+          },
+          "skin": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5 && newData.val() % 1 === 0"
+          },
+          "hair": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 6 && newData.val() % 1 === 0"
+          },
+          "pattern": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3 && newData.val() % 1 === 0"
+          },
+          "shirt": {
+            ".validate": "newData.isString() && newData.val().matches(/^#[0-9a-f]{6}$/)"
+          },
+          "pants": {
+            ".validate": "newData.isString() && newData.val().matches(/^#[0-9a-f]{6}$/)"
+          },
+          "hat": {
+            ".validate": "newData.isString() && newData.val().matches(/^#[0-9a-f]{6}$/)"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "x": {
+          ".validate": "newData.isNumber() && newData.val() >= -8.5 && newData.val() <= 8.5"
+        },
+        "z": {
+          ".validate": "newData.isNumber() && newData.val() >= -4.5 && newData.val() <= 6"
+        },
+        "seen": {
+          ".validate": "newData.isNumber() && newData.val() === now"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}

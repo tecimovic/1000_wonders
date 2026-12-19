@@ -1,0 +1,85 @@
+// A fake of firebaseDb.js for development without Firebase. The data lives in
+// a SharedWorker (localWorker.js) shared by all tabs of this browser; each tab
+// is a different man. Same interface as firebaseDb.js.
+import { clone, getAt } from './tree.js'
+
+export function connectLocal() {
+  if (typeof SharedWorker === 'undefined') {
+    throw new Error('local demo mode needs a desktop browser (SharedWorker), or configure Firebase.')
+  }
+  let uid = sessionStorage.getItem('fp-local-uid')
+  if (!uid) {
+    uid = 'local-' + Math.random().toString(36).slice(2, 10)
+    sessionStorage.setItem('fp-local-uid', uid)
+  }
+
+  const port = new SharedWorker(new URL('./localWorker.js', import.meta.url), {
+    type: 'module',
+    name: 'fp-localdb'
+  }).port
+  let tree = {} // latest copy, pushed by the worker after every write
+  const watchers = new Set()
+  const pending = new Map()
+  const onLeave = new Map() // path -> null, applied when the tab closes
+  let seq = 0
+
+  function notify() {
+    for (const w of watchers) {
+      const v = getAt(tree, w.path)
+      const s = JSON.stringify(v)
+      if (s !== w.last) {
+        w.last = s
+        w.cb(clone(v))
+      }
+    }
+  }
+  port.onmessage = ({ data }) => {
+    if (data.op === 'tree') {
+      tree = data.tree
+      notify()
+    } else {
+      pending.get(data.id)?.(data)
+      pending.delete(data.id)
+    }
+  }
+  port.start()
+  const call = (msg) =>
+    new Promise((resolve) => {
+      const id = ++seq
+      pending.set(id, resolve)
+      port.postMessage({ ...msg, id })
+    })
+
+  window.addEventListener('pagehide', () => {
+    if (onLeave.size) port.postMessage({ op: 'update', updates: Object.fromEntries(onLeave) })
+    port.postMessage({ op: 'bye' })
+  })
+
+  return {
+    mode: 'local',
+    uid,
+    TIMESTAMP: { '.sv': 'timestamp' },
+    serverNow: () => Date.now(),
+    close: () => {},
+    async get(path) {
+      return (await call({ op: 'get', path })).value
+    },
+    async update(updates) {
+      await call({ op: 'update', updates })
+    },
+    watch(path, cb) {
+      const w = { path, cb, last: undefined }
+      watchers.add(w)
+      queueMicrotask(notify)
+      return () => watchers.delete(w)
+    },
+    presence(path, getValue) {
+      call({ op: 'update', updates: { [path]: getValue() } })
+      onLeave.set(path, null)
+      return async () => {
+        onLeave.delete(path)
+        await call({ op: 'update', updates: { [path]: null } })
+      }
+    }
+  }
+}

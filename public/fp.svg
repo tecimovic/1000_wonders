@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" shape-rendering="crispEdges">
+  <rect width="64" height="64" rx="12" fill="#1a0f1f"/>
+  <!-- flames -->
+  <path d="M32 8l6 12 4-4 2 12 4-2-2 14H20l-2-14 4 2 2-12 4 4z" fill="#ff5a14"/>
+  <path d="M32 18l4 8 3-2 1 10H24l1-10 3 2z" fill="#ffd23f"/>
+  <path d="M30 30h4v10h-4z" fill="#fff7c0"/>
+  <!-- logs -->
+  <path d="M14 42l36 6v4l-36-6z" fill="#6b3f1f"/>
+  <path d="M50 42l-36 6v4l36-6z" fill="#8a5428"/>
+  <!-- stones -->
+  <path d="M8 50h8v6H8zM18 52h8v6h-8zM28 53h8v6h-8zM38 52h8v6h-8zM48 50h8v6h-8z" fill="#7a7480"/>
+</svg>

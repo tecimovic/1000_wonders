@@ -1,0 +1,38 @@
+// THE place for Virtual Fire Pit's numbers. The game imports them, and so do
+// the database rules (fp/rules/database.rules.mjs → fp/database.rules.json,
+// `npm run build:fp-rules`) and the rules tests. Change a number here only.
+
+// ── The world (meters) ─────────────────────────────────────────────────────
+// The fire pit is at (0, 0). x runs left → right, z runs from the camera
+// (small z) into the screen (big z). Men may stand anywhere in these bounds.
+export const X_MAX = 8.5
+export const Z_MIN = -4.5
+export const Z_MAX = 6
+// Radius of the stone ring: nobody walks into the fire (on purpose).
+export const PIT_RADIUS = 1.1
+// How tall a man is, and how fast he shuffles (m/s).
+export const MAN_HEIGHT = 1.75
+export const WALK_SPEED = 2.2
+
+// ── The camera (a fixed, 80's-style third-person view) ─────────────────────
+// The picture is rendered at this low resolution and scaled up, pixelated.
+export const SCREEN_W = 400
+export const SCREEN_H = 250
+export const CAMERA_HEIGHT = 3      // m above the ground
+export const CAMERA_BACK = 4.5      // m in front of the nearest walkable row (z = Z_MIN)
+export const FOCAL = 240            // px per meter at 1 m distance
+export const HORIZON_Y = 62         // px from the top
+
+// ── Network ────────────────────────────────────────────────────────────────
+// At most one position write per this many ms while walking.
+export const MOVE_SEND_MS = 120
+// Every man writes "I'm still here" (his `seen` stamp) this often...
+export const HEARTBEAT_MS = 30 * 1000
+// ...and a man not seen for this long is a ghost: hidden, and anyone at the
+// fire may remove him (in case his disconnect handler never ran).
+export const STALE_MS = 2 * 60 * 1000
+// Most men drawn at once (a defense against a flooded database).
+export const MAX_SHOWN = 60
+
+// ── Names ──────────────────────────────────────────────────────────────────
+export const NAME_MAX = 24

@@ -60,6 +60,14 @@ Vue 3 apps:
   it around forever. Live counters show how many ethers were created, nodes
   blown up and missiles fired, ever. Found a bug, or have an idea?
   [Log it as an issue](https://github.com/tecimovic/1000_wonders/issues).
+- **[/fp/](http://platycore.com/fp/)**: *Virtual Fire Pit*, a big joke.
+  A crackling fire burns in the middle of a dark clearing, seen through a
+  fixed 80's-style 3-D camera. Join it as a cartoonish, middle-aged, bearded,
+  unkempt and miserable man (pick one of 8 faces; the clothes are random),
+  and shuffle around the fire with the arrow keys or a click. That's all you
+  can do. Everyone else at the fire sees you, sighing. Turn the sound on for
+  the crackle. Around Christmas, the same cheesy Santa as in Zigbee Wars
+  waves from the join screen.
 
 The repo also keeps a few notes and assets about that Minecraft world.
 
@@ -67,7 +75,7 @@ The repo also keeps a few notes and assets about that Minecraft world.
 
 It's a private hobby project. If you'd like to join, contact the owner.
 
-Each app lives in its own folder (`lg/`, `train/`, `billy/`, `tommix/`, `zw/`, ...) with its own
+Each app lives in its own folder (`lg/`, `train/`, `billy/`, `tommix/`, `zw/`, `fp/`, ...) with its own
 `index.html` and Vite config. All apps share one `package.json`. The
 landing page builds its menu from `public/apps.json`, so adding an app
 means creating its folder and adding one entry (icon, title, subtitle and
@@ -95,6 +103,12 @@ Working on Zigbee Wars? Start with
 Firebase database rules fit together, where every number lives
 (`zw/src/config.js`), how to test the rules in the emulator, and how to
 deploy without breaking players mid-battle.
+
+Working on the Virtual Fire Pit? It has its own Firebase project (setup
+steps in [`fp/doc/firebase-setup.md`](fp/doc/firebase-setup.md)); until
+that's configured it runs in local demo mode, where the tabs of one browser
+share a fire. Its numbers are in `fp/src/config.js`, and the faces in
+`fp/src/looks.js` and `fp/src/man.js`.
 
 Working on Tommix? The songs are in `tommix/src/tommix.txt`, in a simple
 plain-text format. The words are kept exactly as originally written, typos

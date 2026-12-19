@@ -19,6 +19,21 @@ if [ -z "$SKIP_ZW_RULES" ]; then
     || { echo "Publishing the rules failed (logged in? see AGENTS.md): nothing uploaded."; exit 1; }
 fi
 
+# Virtual Fire Pit: the same, for its OWN Firebase project (the projectId in
+# fp/src/firebaseConfig.js; skipped while that's empty). SKIP_FP_RULES=1
+# skips it.
+FP_PROJECT=$(node -e "import('./fp/src/firebaseConfig.js').then(m => console.log(m.default.projectId || ''))")
+if [ -z "$SKIP_FP_RULES" ] && [ -n "$FP_PROJECT" ]; then
+  echo "Testing the Virtual Fire Pit database rules."
+  npm run test:fp-rules || { echo "Fire pit rules tests failed: nothing deployed."; exit 1; }
+  echo "Publishing the Virtual Fire Pit database rules to Firebase ($FP_PROJECT)."
+  npx -y firebase-tools@16.0.0 deploy --only database --config fp/firebase.json \
+    --project "$FP_PROJECT" --non-interactive \
+    || { echo "Publishing the fire pit rules failed (logged in? see fp/doc/firebase-setup.md): nothing uploaded."; exit 1; }
+elif [ -z "$FP_PROJECT" ]; then
+  echo "Virtual Fire Pit has no Firebase project yet (fp/src/firebaseConfig.js): skipping its rules."
+fi
+
 echo "Entering dist directory."
 cd dist
 

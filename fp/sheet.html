@@ -1,0 +1,14 @@
+<!DOCTYPE html><html><body style="background:#333;margin:0"><canvas id="c" width="400" height="160" style="width:1600px;image-rendering:pixelated"></canvas>
+<script type="module">
+import { paintMan } from './src/man.js'
+import { randomClothes } from './src/looks.js'
+const ctx = document.getElementById('c').getContext('2d')
+for (let f = 0; f < 8; f++) {
+  const look = { face: f, skin: f % 6, hair: f % 7, ...randomClothes(), pattern: f % 4 }
+  ;['front', 'side', 'back'].forEach((v, i) => {
+    ctx.save(); ctx.translate(f * 50, i * 50 + 2); paintMan(ctx, look, v, 0); ctx.restore()
+  })
+  ctx.save(); ctx.translate(f * 50 + 25, 2); paintMan(ctx, look, 'side', 1); ctx.restore()
+  ctx.save(); ctx.translate(f * 50 + 25, 52); paintMan(ctx, look, 'front', 1); ctx.restore()
+}
+</script></body></html>

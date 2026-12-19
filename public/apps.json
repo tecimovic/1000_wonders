@@ -28,5 +28,11 @@
     "title": "Zigbee Wars 2.0",
     "subtitle": "Up to 32 nodes, sixteen channels, one boom.",
     "uri": "/zw/"
+  },
+  {
+    "icon": "/fp.svg",
+    "title": "Virtual Fire Pit",
+    "subtitle": "Stand around a fire with other sad men. That's it.",
+    "uri": "/fp/"
   }
 ]
