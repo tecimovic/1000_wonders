@@ -83,12 +83,18 @@ needs a small adapter. Local copies of the API docs are in
 [`doc/tfl/`](doc/tfl/README.md) (TfL Unified API) and
 [`doc/entur/`](doc/entur/README.md) (Entur, Norway).
 
-Working on the game? Start with
+Working on Dead Set Billy? Start with
 [`billy/doc/billy-maintanence.md`](billy/doc/billy-maintanence.md): how the
 engine works, how to add a room, and how to test changes. Rooms are little
 ASCII maps in `billy/src/game/world.js`, grouped into areas, next to the
 doors that connect them (each door joins two rooms, and may need a key) and
 the tunnels that connect the areas.
+
+Working on Zigbee Wars? Start with
+[`zw/doc/zw-maintenance.md`](zw/doc/zw-maintenance.md): how the game and its
+Firebase database rules fit together, where every number lives
+(`zw/src/config.js`), how to test the rules in the emulator, and how to
+deploy without breaking players mid-battle.
 
 Working on Tommix? The songs are in `tommix/src/tommix.txt`, in a simple
 plain-text format. The words are kept exactly as originally written, typos

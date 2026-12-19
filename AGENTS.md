@@ -99,6 +99,8 @@ tommix/             "Tommix": a psychedelic songbook for the Tommix filk (a
     components/PinballLayer.vue   Wraps pinball.js; keyboard controls.
 zw/                 "Zigbee Wars 2.0": an online multiplayer game on Firebase. → /zw/
   index.html,       See "zw: Zigbee Wars" below.
+  doc/zw-maintenance.md   READ FIRST for Zigbee Wars work: architecture,
+                    patterns, rules generator, gotchas, testing, deploying.
   vite.config.js,
   favicon.svg
   database.rules.json   Firebase Realtime Database rules: GENERATED, don't edit.
@@ -383,6 +385,12 @@ default with `prefers-reduced-motion`). The song on screen is highlighted in
 the track list and kept in the URL hash (`#kernel-wizard`).
 
 ### zw: Zigbee Wars
+
+**Before working on Zigbee Wars, read `zw/doc/zw-maintenance.md`.** It is
+the engineering guide (how the code and the database rules fit together,
+the patterns to follow, the traps already found, how to test and deploy).
+This section describes what the game does; keep both up to date with every
+change to Zigbee Wars.
 
 Its full name is **"Zigbee Wars 2.0"**: it's a rerun of a game that ran,
 long ago, on an embedded platform. Show the "2.0" wherever the name appears
