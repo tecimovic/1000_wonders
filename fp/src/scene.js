@@ -1,4 +1,4 @@
-// The picture: a night clearing, a fire pit with crackling fire in the middle,
+// The picture: a suburban backyard at night, a fire pit with crackling fire in the middle,
 // and the men, seen from a fixed 80's-style third-person camera. Rendered at
 // SCREEN_W × SCREEN_H and scaled up, pixelated, by CSS. Plain JS, no Vue.
 //
@@ -262,21 +262,166 @@ export function createScene(canvas, labels, hooks = {}) {
   function drawProp(p) {
     const q = project(p.x, 0, p.z)
     const L = light(p.x, p.z)
-    if (p.type === 'pine') {
-      const h = p.h * q.k
-      const w = p.h * 0.42 * q.k
-      ctx.fillStyle = '#2a1a10'
-      ctx.fillRect(Math.round(q.sx - w * 0.06), Math.round(q.sy - h * 0.25), Math.max(1, Math.round(w * 0.12)), Math.round(h * 0.25))
-      for (let i = 0; i < 3; i++) {
-        const y0 = q.sy - h * (0.15 + i * 0.27)
-        const ww = w * (1 - i * 0.25)
-        ctx.fillStyle = shadeRgb([16, 40, 26], 0.5 + L * 0.7)
-        ctx.beginPath()
-        ctx.moveTo(Math.round(q.sx - ww / 2), Math.round(y0))
-        ctx.lineTo(Math.round(q.sx + ww / 2), Math.round(y0))
-        ctx.lineTo(Math.round(q.sx), Math.round(y0 - h * 0.42))
-        ctx.fill()
+    const col = (rgb, base = 0.45, gain = 0.7) => shadeRgb(rgb, base + L * gain)
+    const R = (x0, y0, x1, y1) => ctx.fillRect(Math.round(x0), Math.round(y0), Math.max(1, Math.round(x1 - x0)), Math.max(1, Math.round(y1 - y0)))
+    if (p.type === 'house') {
+      // A neighbor's house, beyond the fence. Their lights don't care about our fire.
+      const a = project(p.x - p.w / 2, 0, p.z)
+      const b = project(p.x + p.w / 2, p.h, p.z)
+      ctx.fillStyle = shadeRgb(p.wall, 0.3)
+      R(a.sx, b.sy, b.sx, a.sy)
+      const top = project(p.x, p.h + p.roof, p.z)
+      const ea = project(p.x - p.w / 2 - 0.4, p.h, p.z)
+      const eb = project(p.x + p.w / 2 + 0.4, p.h, p.z)
+      ctx.fillStyle = '#1a1620'
+      ctx.beginPath()
+      ctx.moveTo(Math.round(ea.sx), Math.round(ea.sy))
+      ctx.lineTo(Math.round(top.sx), Math.round(top.sy))
+      ctx.lineTo(Math.round(eb.sx), Math.round(eb.sy))
+      ctx.fill()
+      const ch = project(p.x + p.w * 0.25, p.h + p.roof * 0.9, p.z)
+      R(ch.sx, ch.sy, ch.sx + 0.7 * ch.k, project(0, p.h + p.roof * 0.4, p.z).sy)
+      for (const w of p.windows) {
+        const wa = project(p.x - p.w / 2 + w.x, w.y + 1.1, p.z)
+        const wb = project(p.x - p.w / 2 + w.x + 1.1, w.y, p.z)
+        if (w.tv) ctx.fillStyle = Math.sin(time * 7 + Math.sin(time * 2.3) * 4) > 0 ? '#6a8ce8' : '#3a58b0' // someone's watching the game
+        else ctx.fillStyle = w.on ? '#e8c060' : '#141220'
+        R(wa.sx, wa.sy, wb.sx, wb.sy)
       }
+    } else if (p.type === 'pole') {
+      // A utility pole, with wires sagging off both sides of the screen.
+      const base = project(p.x, 0, p.z)
+      const top = project(p.x, p.h, p.z)
+      ctx.fillStyle = '#16121a'
+      R(base.sx - 0.15 * base.k, top.sy, base.sx + 0.15 * base.k, base.sy)
+      const arm = project(p.x, p.h - 0.6, p.z)
+      R(arm.sx - 1.2 * arm.k, arm.sy, arm.sx + 1.2 * arm.k, arm.sy + Math.max(1, 0.15 * arm.k))
+      ctx.strokeStyle = '#100c14'
+      ctx.lineWidth = 1
+      for (const dx of [-1.1, 0, 1.1]) {
+        const y0 = arm.sy - (dx ? 0 : 0.3 * arm.k)
+        const x0 = arm.sx + dx * arm.k
+        ctx.beginPath()
+        ctx.moveTo(-10, y0 + 6)
+        ctx.quadraticCurveTo((x0 - 10) / 2, y0 + 14, x0, y0)
+        ctx.quadraticCurveTo((x0 + SCREEN_W + 10) / 2, y0 + 14, SCREEN_W + 10, y0 + 4)
+        ctx.stroke()
+      }
+    } else if (p.type === 'fence') {
+      // The back fence, all the way across.
+      const a = project(-30, 0, p.z)
+      const b = project(30, 1.8, p.z)
+      ctx.fillStyle = col([118, 84, 54], 0.3, 0.6)
+      R(a.sx, b.sy, b.sx, a.sy)
+      ctx.fillStyle = col([70, 48, 30], 0.3, 0.6)
+      for (let x = -30; x < 30; x += 0.2) {
+        const q2 = project(x, 0, p.z)
+        R(q2.sx, b.sy, q2.sx + 1, a.sy)
+      }
+      for (const y of [0.35, 1.45]) {
+        const q2 = project(0, y, p.z)
+        R(a.sx, q2.sy, b.sx, q2.sy + Math.max(1, 0.1 * q2.k))
+      }
+    } else if (p.type === 'bush') {
+      const r = p.r * q.k
+      ctx.fillStyle = col([28, 58, 30], 0.35, 0.6)
+      ellipse(q.sx, q.sy - r * 0.8, r * 1.2, r)
+      ctx.fillStyle = col([40, 76, 40], 0.35, 0.6)
+      ellipse(q.sx - r * 0.3, q.sy - r * 1.1, r * 0.6, r * 0.5)
+    } else if (p.type === 'shed') {
+      const a = project(p.x - 1.3, 0, p.z)
+      const b = project(p.x + 1.3, 2.1, p.z)
+      ctx.fillStyle = col([96, 104, 88])
+      R(a.sx, b.sy, b.sx, a.sy)
+      ctx.fillStyle = col([70, 76, 64])
+      for (let x = -1.3; x < 1.3; x += 0.3) { const q2 = project(p.x + x, 0, p.z); R(q2.sx, b.sy, q2.sx + 1, a.sy) }
+      const d0 = project(p.x - 0.45, 1.8, p.z)
+      const d1 = project(p.x + 0.45, 0, p.z)
+      ctx.fillStyle = col([52, 56, 46])
+      R(d0.sx, d0.sy, d1.sx, d1.sy)
+      const top = project(p.x, 2.8, p.z)
+      const ea = project(p.x - 1.5, 2.1, p.z)
+      const eb = project(p.x + 1.5, 2.1, p.z)
+      ctx.fillStyle = col([60, 40, 36])
+      ctx.beginPath()
+      ctx.moveTo(Math.round(ea.sx), Math.round(ea.sy))
+      ctx.lineTo(Math.round(top.sx), Math.round(top.sy))
+      ctx.lineTo(Math.round(eb.sx), Math.round(eb.sy))
+      ctx.fill()
+    } else if (p.type === 'grill') {
+      // A kettle grill, cold. Nobody's grilling tonight.
+      ctx.fillStyle = col([40, 40, 44], 0.5, 0.8)
+      for (const dx of [-0.22, 0.22]) {
+        const l0 = project(p.x + dx, 0, p.z)
+        const l1 = project(p.x + dx * 0.4, 0.7, p.z)
+        R(Math.min(l0.sx, l1.sx), l1.sy, Math.max(l0.sx, l1.sx) + 1, l0.sy)
+      }
+      const c0 = project(p.x, 0.8, p.z)
+      ctx.fillStyle = col([30, 30, 34], 0.5, 0.8)
+      ellipse(c0.sx, c0.sy, 0.32 * c0.k, 0.3 * c0.k)
+      ctx.fillStyle = col([90, 90, 100], 0.5, 0.8)
+      R(c0.sx - 0.33 * c0.k, c0.sy - 1, c0.sx + 0.33 * c0.k, c0.sy)
+      const hd = project(p.x, 1.12, p.z)
+      R(hd.sx - 0.06 * hd.k, hd.sy, hd.sx + 0.06 * hd.k, hd.sy + 0.04 * hd.k + 1)
+    } else if (p.type === 'chair') {
+      // A white plastic lawn chair, slightly too small for anyone here.
+      const W = [226, 222, 210]
+      ctx.fillStyle = col(W, 0.35, 0.75)
+      for (const dx of [-0.25, 0.25]) {
+        const l0 = project(p.x + dx, 0, p.z)
+        R(l0.sx, project(p.x, 0.42, p.z).sy, l0.sx + Math.max(1, 0.05 * l0.k), l0.sy)
+      }
+      const s0 = project(p.x - 0.3, 0.46, p.z)
+      const s1 = project(p.x + 0.3, 0.38, p.z)
+      R(s0.sx, s0.sy, s1.sx, s1.sy)
+      const b0 = project(p.x - 0.27, 0.95, p.z + 0.25)
+      const b1 = project(p.x + 0.27, 0.46, p.z + 0.25)
+      ctx.fillStyle = col([200, 196, 186], 0.35, 0.75)
+      R(b0.sx, b0.sy, b1.sx, b1.sy)
+      ctx.fillStyle = col([150, 146, 140], 0.35, 0.75)
+      for (let i = 1; i < 4; i++) { const y = b0.sy + ((b1.sy - b0.sy) * i) / 4; R(b0.sx + 1, y, b1.sx - 1, y + 1) }
+    } else if (p.type === 'pool') {
+      // A kiddie pool. The water is from August.
+      const ry = Math.max(1, (project(p.x, 0, p.z - p.r).sy - project(p.x, 0, p.z + p.r).sy) / 2)
+      ctx.fillStyle = col([60, 120, 200], 0.4, 0.6)
+      ellipse(q.sx, q.sy - 0.15 * q.k, p.r * q.k, ry)
+      ctx.fillStyle = col([30, 70, 90], 0.4, 0.6)
+      ellipse(q.sx, q.sy - 0.15 * q.k, p.r * 0.85 * q.k, ry * 0.75)
+      ctx.fillStyle = col([200, 200, 60], 0.4, 0.6) // a rubber duck, floating face down
+      R(q.sx + 0.2 * q.k, q.sy - 0.2 * q.k, q.sx + 0.32 * q.k, q.sy - 0.12 * q.k)
+    } else if (p.type === 'flamingo') {
+      const pink = [236, 96, 150]
+      ctx.fillStyle = col([30, 30, 30], 0.4, 0.6)
+      const f0 = project(p.x, 0, p.z)
+      const f1 = project(p.x, 0.55, p.z)
+      R(f0.sx, f1.sy, f0.sx + 1, f0.sy)
+      const body = project(p.x, 0.62, p.z)
+      ctx.fillStyle = col(pink, 0.35, 0.8)
+      ellipse(body.sx, body.sy, 0.2 * body.k, 0.1 * body.k)
+      const nx = p.flip ? -1 : 1
+      const n0 = project(p.x + 0.14 * nx, 0.66, p.z)
+      const n1 = project(p.x + 0.1 * nx, 0.95, p.z)
+      R(Math.min(n0.sx, n1.sx), n1.sy, Math.max(n0.sx, n1.sx) + 1, n0.sy)
+      ellipse(n1.sx, n1.sy, Math.max(1, 0.05 * n1.k), Math.max(1, 0.04 * n1.k))
+      ctx.fillStyle = col([30, 30, 30], 0.4, 0.6)
+      R(n1.sx + nx * 0.05 * n1.k, n1.sy, n1.sx + nx * 0.05 * n1.k + 1, n1.sy + 0.06 * n1.k)
+    } else if (p.type === 'gnome') {
+      const g0 = project(p.x, 0, p.z)
+      const w = 0.22 * g0.k
+      ctx.fillStyle = col([60, 90, 160], 0.4, 0.8)
+      R(g0.sx - w / 2, project(p.x, 0.22, p.z).sy, g0.sx + w / 2, g0.sy)
+      ctx.fillStyle = col([240, 236, 226], 0.4, 0.8) // the beard: even the gnome has one
+      R(g0.sx - w / 2, project(p.x, 0.34, p.z).sy, g0.sx + w / 2, project(p.x, 0.2, p.z).sy)
+      ctx.fillStyle = col([240, 190, 160], 0.4, 0.8)
+      R(g0.sx - w / 3, project(p.x, 0.4, p.z).sy, g0.sx + w / 3, project(p.x, 0.33, p.z).sy)
+      const hb = project(p.x, 0.4, p.z)
+      const ht = project(p.x, 0.62, p.z)
+      ctx.fillStyle = col([200, 40, 40], 0.4, 0.8)
+      ctx.beginPath()
+      ctx.moveTo(Math.round(hb.sx - w / 2), Math.round(hb.sy))
+      ctx.lineTo(Math.round(hb.sx + w / 2), Math.round(hb.sy))
+      ctx.lineTo(Math.round(ht.sx), Math.round(ht.sy))
+      ctx.fill()
     } else if (p.type === 'log') {
       const a = project(p.x - p.len / 2, 0, p.z)
       const b = project(p.x + p.len / 2, 0, p.z)
@@ -398,20 +543,45 @@ export function createScene(canvas, labels, hooks = {}) {
     ctx.fill()
   }
 
+  // The side fences, from the camera to the back fence. They're always behind
+  // everything in the yard (the camera stands between them), so they're
+  // drawn right after the ground.
+  function drawSideFences() {
+    const { side, back } = scenery.fence
+    for (const sx of [-side, side]) {
+      let n = 0
+      for (let z = CAMERA_Z + 1; z < back; z += 0.2, n++) {
+        const a0 = project(sx, 0, z)
+        const a1 = project(sx, 1.8, z)
+        const b0 = project(sx, 0, z + 0.2)
+        const b1 = project(sx, 1.8, z + 0.2)
+        if (Math.max(a0.sx, b0.sx) < -2 || Math.min(a0.sx, b0.sx) > SCREEN_W + 2) continue
+        ctx.fillStyle = shadeRgb(n % 2 ? [118, 84, 54] : [100, 70, 44], 0.3 + light(sx, z) * 0.6)
+        ctx.beginPath()
+        ctx.moveTo(a0.sx, a0.sy)
+        ctx.lineTo(a1.sx, a1.sy)
+        ctx.lineTo(b1.sx, b1.sy)
+        ctx.lineTo(b0.sx, b0.sy)
+        ctx.fill()
+      }
+    }
+  }
+
   // ── Frame ────────────────────────────────────────────────────────────────
   function drawGround() {
     for (let y = HORIZON_Y; y < SCREEN_H; y++) {
       const g = unproject(SCREEN_W / 2, y + 0.5)
       const z = g ? g.z : 1e3
       const band = Math.floor(z / 0.8) & 1
-      const far = z > Z_MAX + 0.5
-      ctx.fillStyle = far ? (band ? '#0e1610' : '#0c130e') : band ? '#1c2a18' : '#17231a'
+      // A mowed lawn: stripes, because he mows it every Saturday. Every. Saturday.
+      const far = z > scenery.fence.back
+      ctx.fillStyle = far ? '#0c0e12' : band ? '#1f3a1d' : '#183019'
       ctx.fillRect(0, y, SCREEN_W, 1)
     }
     // Grass tufts.
     for (const t of scenery.tufts) {
       const q = project(t.x, 0, t.z)
-      ctx.fillStyle = shadeRgb([50, 80, 40], 0.4 + light(t.x, t.z) * 0.7)
+      ctx.fillStyle = shadeRgb([58, 96, 46], 0.4 + light(t.x, t.z) * 0.7)
       const s = Math.max(1, Math.round(0.08 * q.k))
       ctx.fillRect(Math.round(q.sx), Math.round(q.sy - s * 2), s, s * 2)
       ctx.fillRect(Math.round(q.sx - s), Math.round(q.sy - s), s, s)
@@ -451,6 +621,7 @@ export function createScene(canvas, labels, hooks = {}) {
       }
     }
     drawGround()
+    drawSideFences()
 
     // Everything standing on the ground, far to near.
     const items = scenery.props.map((p) => ({ z: p.z, draw: () => drawProp(p) }))
@@ -486,13 +657,14 @@ function shadeRgb([r, g, b], f) {
   return `rgb(${c(r)},${c(g)},${c(b)})`
 }
 
-// The sky, a moon and the black treeline: painted once.
+// The sky (with the orange haze of the suburbs' streetlights) and a moon:
+// painted once. The houses, the fence and the pole are props.
 function paintSky() {
   const cv = document.createElement('canvas')
   cv.width = SCREEN_W
   cv.height = HORIZON_Y + 2
   const c = cv.getContext('2d')
-  const bands = ['#07061a', '#0b0a22', '#110e2a', '#181232', '#21163a', '#2c1a3c']
+  const bands = ['#090a1c', '#0f1028', '#161532', '#211a3a', '#2e2140', '#3e2a42']
   const bh = Math.ceil((HORIZON_Y + 2) / bands.length)
   bands.forEach((col, i) => { c.fillStyle = col; c.fillRect(0, i * bh, SCREEN_W, bh) })
   // A sad crescent moon.
@@ -500,46 +672,63 @@ function paintSky() {
   c.beginPath(); c.arc(338, 18, 9, 0, Math.PI * 2); c.fill()
   c.fillStyle = bands[1]
   c.beginPath(); c.arc(342, 15, 8, 0, Math.PI * 2); c.fill()
-  // Treeline silhouette.
-  const r = rng(42)
-  c.fillStyle = '#060a08'
-  for (let x = -6; x < SCREEN_W + 6; x += 4 + Math.floor(r() * 5)) {
-    const h = 10 + r() * 18
-    c.beginPath()
-    c.moveTo(x - 6, HORIZON_Y + 2)
-    c.lineTo(x, HORIZON_Y - h)
-    c.lineTo(x + 6, HORIZON_Y + 2)
-    c.fill()
-  }
-  c.fillRect(0, HORIZON_Y - 3, SCREEN_W, 5)
   return cv
 }
 
 function makeScenery() {
   const r = rng(1234)
-  const stars = Array.from({ length: 70 }, () => ({
+  // Fewer stars than in the woods: light pollution.
+  const stars = Array.from({ length: 35 }, () => ({
     x: Math.floor(r() * SCREEN_W), y: Math.floor(r() * (HORIZON_Y - 22)), tw: 0.5 + r() * 3, ph: r() * 6, bright: r() < 0.3
   }))
+  // The yard: fences just outside where the men may walk.
+  const fence = { side: X_MAX + 1, back: Z_MAX + 1.2 }
   const props = [
     { type: 'log', x: -2.9, z: 1.3, len: 1.8 },
     { type: 'log', x: 2.6, z: -1.9, len: 1.6 },
     { type: 'stump', x: 1.9, z: 2.9 },
     { type: 'can', x: -1.7, z: 1.9, rgb: [180, 40, 40] },
     { type: 'can', x: -1.95, z: 1.75, rgb: [40, 90, 160], lying: true },
-    { type: 'can', x: 3.6, z: -2.5, rgb: [200, 170, 50], lying: true }
+    { type: 'can', x: 3.6, z: -2.5, rgb: [200, 170, 50], lying: true },
+    { type: 'fence', x: 0, z: fence.back },
+    { type: 'shed', x: -7.4, z: 5.9 },
+    { type: 'grill', x: 6.3, z: 4.3 },
+    { type: 'chair', x: -4.9, z: 3.7 },
+    { type: 'pool', x: 5.3, z: 1.2, r: 0.9 },
+    { type: 'flamingo', x: -5.2, z: -0.9 },
+    { type: 'flamingo', x: -5.7, z: -0.3, flip: true },
+    { type: 'gnome', x: 4.6, z: -2.6 },
+    { type: 'pole', x: 7.5, z: fence.back + 2.5, h: 9 }
   ]
-  // Pines along the sides and the back of the clearing.
-  for (let z = Z_MIN - 1; z < Z_MAX + 4; z += 1.3 + r() * 1.2) {
-    props.push({ type: 'pine', x: -(X_MAX + 1 + r() * 2), z, h: 4 + r() * 2.5 })
-    props.push({ type: 'pine', x: X_MAX + 1 + r() * 2, z: z + r() * 0.6, h: 4 + r() * 2.5 })
+  // Bushes along the back fence.
+  for (let x = -X_MAX; x < X_MAX; x += 1.8 + r() * 2.2) {
+    if (x > -9 && x < -5.8) continue // the shed is there
+    props.push({ type: 'bush', x, z: fence.back - 0.5, r: 0.45 + r() * 0.35 })
   }
-  for (let x = -X_MAX - 2; x < X_MAX + 2; x += 1.4 + r() * 1.6) props.push({ type: 'pine', x, z: Z_MAX + 1.5 + r() * 2, h: 4.5 + r() * 2.5 })
+  // The neighbors' houses, beyond the fence: walls, roofs, windows (some lit,
+  // and one with a TV flickering).
+  const walls = [[120, 130, 150], [150, 130, 110], [120, 140, 130], [140, 120, 130], [150, 150, 140]]
+  let tv = false
+  for (let x = -24, i = 0; x < 24; i++) {
+    const w = 7 + r() * 3
+    const h = 4.6 + r() * 1.2
+    const windows = []
+    for (const y of [1, 3]) {
+      if (y === 3 && h < 5) continue
+      for (let wx = 1; wx < w - 1.6; wx += 2.2) {
+        const on = r() < 0.45
+        windows.push({ x: wx, y, on, tv: !tv && on && y === 1 && x > -12 && (tv = true) })
+      }
+    }
+    props.push({ type: 'house', x: x + w / 2, z: fence.back + 5 + r() * 1.5, w, h, roof: 2 + r() * 1.2, wall: walls[i % walls.length], windows })
+    x += w + 1.5 + r() * 2
+  }
   const tufts = Array.from({ length: 60 }, () => {
     let x, z
     do { x = (r() * 2 - 1) * (X_MAX + 1); z = Z_MIN - 1 + r() * (Z_MAX - Z_MIN + 2) } while (Math.hypot(x, z) < PIT_RADIUS + 0.6 || z < CAMERA_Z + 2)
     return { x, z }
   })
-  return { stars, props, tufts }
+  return { stars, props, tufts, fence }
 }
 
 function makeStones() {

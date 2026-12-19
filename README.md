@@ -61,7 +61,8 @@ Vue 3 apps:
   blown up and missiles fired, ever. Found a bug, or have an idea?
   [Log it as an issue](https://github.com/tecimovic/1000_wonders/issues).
 - **[/fp/](http://platycore.com/fp/)**: *Virtual Fire Pit*, a big joke.
-  A crackling fire burns in the middle of a dark clearing, seen through a
+  A crackling fire burns in the middle of a suburban backyard at night
+  (fence, flamingos, a garden gnome, the neighbor's TV flickering), seen through a
   fixed 80's-style 3-D camera. Join it as a cartoonish, middle-aged, bearded,
   unkempt and miserable man (pick one of 8 faces; the clothes are random),
   and shuffle around the fire with the arrow keys or a click. That's all you

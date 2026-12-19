@@ -687,9 +687,14 @@ Monday?"); that's local decoration, every viewer hears different mumbles.
 
 Look: an 80's fixed-camera, third-person, pseudo-3D view (think early
 Sierra games). The picture is rendered at 400×250 (`SCREEN_W`/`SCREEN_H`)
-and scaled up pixelated; a perspective ground with banded stripes, a night
-sky with a sad moon, pines around the clearing, two logs, a stump, beer
-cans. Men are 24×48 sprites scaled by distance (nearest-neighbor), sorted
+and scaled up pixelated. The setting is a suburban backyard at night: a
+mowed lawn (perspective stripes), wooden fences on three sides, the
+neighbors' houses beyond the back fence (some windows lit, one with a
+flickering TV), a utility pole with sagging wires, a hazy sky with a sad
+moon, bushes, a shed, a cold kettle grill, a plastic lawn chair, a kiddie
+pool, two pink flamingos, a garden gnome (bearded, of course), plus two
+logs, a stump and beer cans around the fire (all props in `makeScenery()`
+in `scene.js`; none of them block walking). Men are 24×48 sprites scaled by distance (nearest-neighbor), sorted
 far to near, darker the farther they are from the fire. Names and mumbles
 are drawn on a second, full-resolution canvas laid over the picture, and
 pushed apart so they don't overlap.
