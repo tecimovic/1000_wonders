@@ -17,6 +17,8 @@
 // zw/scripts/admin-setup.mjs (see AGENTS.md). Admins may delete ethers and,
 // in a wipe, everything except zigbeeWarsAdmin.
 
+import { etherRemoval } from './game.js'
+
 export const ADMIN_MS = 6 * 3600 * 1000 // a login lasts 6 hours (also in the rules)
 export const NUKED = 'Etherverse god nuked your ether!'
 const COOKIE = 'zwAdmin'
@@ -83,11 +85,8 @@ export async function adminLogout(db, path) {
   await db.update({ [`zigbeeWarsAdmin/sessions/${db.uid}`]: null }).catch(() => {})
 }
 
-// Everything an ether is made of, outside zigbeeWarsAdmin.
-const etherPaths = (id) => ['games', 'missiles', 'mag', 'lobby', 'ships'].map((p) => `${p}/${id}`)
-
 export function nukeEther(db, id) {
-  return db.update(Object.fromEntries(etherPaths(id).map((p) => [p, null])))
+  return db.update(etherRemoval(id))
 }
 
 // Deletes everything but zigbeeWarsAdmin.

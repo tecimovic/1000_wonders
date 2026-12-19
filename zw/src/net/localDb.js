@@ -85,6 +85,11 @@ export function connectLocal() {
     newKey() {
       return Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
     },
+    // No rules here, so the caller only arms it while it should run.
+    onDisconnectUpdate(updates) {
+      for (const [path, value] of Object.entries(updates)) onLeave.set(path, value)
+      return () => Object.keys(updates).forEach((path) => onLeave.delete(path))
+    },
     whileConnected(path, value, offValue = null) {
       call({ op: 'update', updates: { [path]: value } })
       onLeave.set(path, offValue)

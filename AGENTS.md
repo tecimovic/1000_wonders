@@ -382,7 +382,10 @@ long ago, on an embedded platform. Show the "2.0" wherever the name appears
 (page title, menu heading, landing-page card, icon).
 Under the menu heading are three "Newsflash" quotes from fans of 1.0
 (`NEWSFLASHES` in `zw/src/App.vue`). They're the owner's words: keep them
-verbatim ("straffing" included).
+verbatim ("straffing" included). At the bottom of the menu, a short blurb
+invites players to log issues and feature ideas at
+https://github.com/tecimovic/1000_wonders/issues ("unless we ran out of
+tokens…").
 
 A multiplayer game, from 1 up to **32 players** ("nodes") per ether. In the UI a
 game is called an **ether**: each one is a separate universe whose missiles
@@ -403,6 +406,18 @@ is created, so the creator can sit in it alone (fly around, fire at
 nothing) while others join, mid-battle too (the ether shows an invite link), until it has 32 players
 (`MAX_PLAYERS` in `game.js`, the one place to change the cap). The 33rd gets "Maximum ether congestion reached, no more nodes can join the
 network." Leaving an ether frees the slot.
+
+When creating an ether (public or private), the player picks its
+**lifetime**: "Auto-delete when last player leaves" (the default) or "Keep
+it around forever" (`meta.keep`). An auto-delete ether is deleted for real
+(missiles, magazines, ships and lobby entry included, `etherRemoval` in
+`game.js`) when the last player *still online* leaves or disconnects:
+players who closed their tab don't count (`lastOneOut`). For the
+disconnect case, GameView arms a disconnect handler while it's the last
+one online. A kept ether stays until the etherverse administration deletes
+it: when empty it stays in the lobby ("empty · kept forever") and anyone
+can join. (A kept ether whose battle is over stays too, but nobody can join
+a finished battle.)
 
 Each player has a rocket-ship on one of 16 channels, 11 to 26 (Zigbee's
 2.4 GHz channels), starting on a random one. The controls are Left, Right
@@ -451,6 +466,19 @@ so that **`zw/database.rules.json` can check every write**:
   *every target's* own browser times each missile and reports its own death.
 - Names and fields have size limits, and nothing else can be stored
   anywhere.
+- Only the last player online may delete an auto-delete ether: every
+  other seat (`seats/1`…`seats/32`) must be empty, theirs, or held by a
+  player whose `online` is `false`. That check is spelled out 32 times,
+  in the rules for `games`, `missiles`, `mag` and `ships` (rules have no
+  loops or `numChildren()`), which is why the file is ~50 KB. Leftovers of
+  an ether that's already gone may be deleted by anyone.
+
+Two Firebase rules gotchas, learned the hard way: a **type error fails the
+whole expression**, even the other side of an `||` (so `x.val() > n` needs
+`x.isNumber() &&` in front, as in the admin check); and a **disconnect
+handler is checked path by path**, when it's registered and again when it
+runs, not as one write (so `onDisconnectUpdate` registers each path on its
+own, the ether itself last).
 
 The client also defends itself: it ignores malformed missiles and missiles
 from non-players, tracks at most 200 incoming missiles, and times them all
@@ -461,16 +489,23 @@ ever rendered as HTML.
 What the rules *can't* stop (inherent to the design, fine for a hobby
 game): a cheater can refuse to report their own death (only they know where
 their ship is), declare game over with themselves as winner, or leave and
-rejoin as a fresh ship. Ethers aren't deleted: when the last player leaves,
-a few hundred bytes stay behind, and an empty ether counts as gone.
+rejoin as a fresh ship.
 
 **Testing the rules:** `npm run test:zw-rules` starts the Firebase database
 emulator (via `npx firebase-tools@16.0.0`; needs Java), runs
 `zw/test/rules.test.mjs` (honest flows plus every attack we thought of:
 forged and flooded missiles, rewriting others, seat grabbing, junk, ...),
 and stops it. Run it after every change to the rules or to how `game.js`
-writes data. After a change, paste the rules into the Firebase console
-(Realtime Database → Rules).
+writes data.
+
+**Publishing the rules:** `./deploy` does it. After building, it runs the
+rules tests, publishes `zw/database.rules.json` to the `zigbee-wars`
+project (`firebase deploy --only database`), and only then uploads the
+site, so new code never meets old rules; any failure stops the deploy
+before the upload. That needs a one-time `npx firebase-tools@16.0.0 login`
+on the deploying machine, with a Google account that can edit the
+project. Without it, run `SKIP_ZW_RULES=1 ./deploy` and paste the rules into
+the Firebase console (Realtime Database → Rules → Publish) first.
 
 Note: Firebase's free (Spark) plan allows 100 simultaneous connections for
 the whole database (all ethers together), so three full 32-node ethers at
@@ -547,7 +582,7 @@ The order in the file is the order on the page.
 | `npm run build` | Build the landing page and every app into `dist/`. |
 | `npm run preview` | Serve the built `dist/` locally, the way the server does. |
 | `npm run test:zw-rules` | Test Zigbee Wars' database rules in the Firebase emulator (needs Java). |
-| `./deploy` | Build, then FTP-upload `dist/` to platycore.com. Needs the `DG_FTP_USERNAME` and `DG_FTP_PASSWORD` environment variables. |
+| `./deploy` | Build, test and publish Zigbee Wars' database rules to Firebase, then FTP-upload `dist/` to platycore.com. Needs the `DG_FTP_USERNAME` and `DG_FTP_PASSWORD` environment variables, Java, and a one-time `npx firebase-tools@16.0.0 login` (or `SKIP_ZW_RULES=1` to skip the rules). Stops before uploading if the tests or the publish fail. |
 
 `deploy` walks every folder in `dist/`, so new apps get uploaded without
 changing it.

@@ -38,7 +38,7 @@
               <strong>{{ e.name }}</strong>
               <small>{{ e.id }}<template v-if="e.hostName"> · by {{ e.hostName }}</template></small>
             </td>
-            <td>{{ e.visibility }}</td>
+            <td>{{ e.visibility }}<small class="life">{{ e.keep ? 'forever' : 'auto-delete' }}</small></td>
             <td>{{ e.count }}<template v-if="e.count"> ({{ e.alive }} alive)</template></td>
             <td>{{ e.status }}</td>
             <td>{{ e.createdAt ? ago(e.createdAt) : '?' }}</td>
@@ -84,10 +84,11 @@ const ethers = computed(() =>
         name: g.name || (g.visibility === 'private' ? 'Private ether' : 'Unnamed ether'),
         hostName: g.hostName,
         visibility: g.visibility,
+        keep: Boolean(g.keep),
         createdAt: g.createdAt,
         count: players.length,
         alive: players.filter((p) => p.alive).length,
-        status: players.length ? g.status : 'empty (everyone left)'
+        status: players.length ? g.status : g.keep ? 'empty' : 'empty (leftovers)'
       }
     })
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
@@ -186,6 +187,7 @@ th, td { padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--line); vertical-
 th { font: 700 0.85rem var(--heading); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
 td.name { display: flex; flex-direction: column; overflow-wrap: anywhere; }
 td.name small { color: var(--dim); }
+.life { display: block; color: var(--dim); }
 button.small { padding: 0.35rem 0.7rem; font-size: 0.85rem; }
 .empty { color: var(--dim); font-style: italic; margin: 2rem 0; }
 .doom { margin: 3rem auto 0; max-width: 32rem; }

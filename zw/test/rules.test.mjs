@@ -4,7 +4,7 @@
 import { connectFirebase } from '../src/net/firebaseDb.js'
 import { adminRecord, adminLogin, isAdmin, nukeEther, wipeEtherverse } from '../src/admin.js'
 import {
-  createGame, enterGame, leaveGame, firstBlood, ensureShip, fire, die, flatten, MAX_PLAYERS, CONGESTION
+  createGame, enterGame, leaveGame, firstBlood, etherRemoval, lastOneOut, ensureShip, fire, die, flatten, MAX_PLAYERS, CONGESTION
 } from '../src/game.js'
 
 const config = { apiKey: 'demo', projectId: 'demo-zw', databaseURL: 'http://127.0.0.1:9000?ns=demo-zw-default-rtdb' }
@@ -13,6 +13,11 @@ async function as(uid) {
   users[uid] ||= await connectFirebase({ ...config }, { host: '127.0.0.1', port: 9000, uid })
   return users[uid]
 }
+// As the database owner (bypassing the rules), like the Firebase console.
+const owner = async (path, method = 'GET', body) =>
+  (await fetch(`http://127.0.0.1:9000/${path}.json?ns=demo-zw-default-rtdb`, {
+    method, headers: { Authorization: 'Bearer owner' }, body: body && JSON.stringify(body)
+  })).json()
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 let passed = 0
@@ -142,15 +147,13 @@ await allowed('everyone leaves', async () => {
   await leaveGame(alice, g)
   await leaveGame(bob, g)
 })
-const left = flatten(await bob.get(`games/${g}`))
-await denied('a player who left can\'t sneak back via the online flag', () =>
-  bob.update({ [`games/${g}/players/bob/online`]: true }))
-check(left.count === 0 && Object.keys(left.seats).length === 0 && (await bob.get(`lobby/${g}`)) === null, 'nobody is left, all seats are free, the lobby entry is gone')
+check((await owner(`games/${g}`)) === null && (await owner(`missiles/${g}`)) === null && (await owner(`mag/${g}`)) === null,
+  'the last one out deleted the (auto-delete) ether, missiles and magazines included')
 try {
   await enterGame(mallory, g, 'Mallory')
   check(false, 'an empty ether counts as gone')
 } catch (e) {
-  check(/does not exist/.test(e.message), `an empty ether counts as gone: "${e.message}"`)
+  check(/does not exist/.test(e.message), `joining it says: "${e.message}"`)
 }
 
 console.log(`The ${MAX_PLAYERS}-node cap is enforced by the server`)
@@ -192,12 +195,40 @@ await denied('an ether created in the old "waiting" state', () => {
 })
 await denied('an over ether is reopened', () => bob.update({ [`games/${g}/state`]: { status: 'playing' } }))
 
+console.log('Ether lifetime')
+const [frank, gina, hank, ivy] = await Promise.all(['frank', 'gina', 'hank', 'ivy'].map(as))
+const a1 = await createGame(frank, 'public', 'Auto', 'Frank')
+await enterGame(gina, a1, 'Gina')
+await denied('Gina deletes the ether while Frank is online', () => gina.update(etherRemoval(a1)))
+await denied('an outsider deletes an ether', () => mallory.update(etherRemoval(a1)))
+await gina.update({ [`games/${a1}/players/gina/online`]: false }) // Gina closed her tab
+const ga1 = flatten(await frank.get(`games/${a1}`))
+check(lastOneOut(ga1, 'frank') && !lastOneOut(ga1, 'gina'), 'Frank is the last one online')
+frank.onDisconnectUpdate(etherRemoval(a1)) // what GameView arms
+await sleep(300)
+await frank.close() // Frank closes his tab
+await sleep(500)
+check((await owner(`games/${a1}`)) === null && (await owner(`lobby/${a1}`)) === null,
+  'closing the tab of the last one online deletes the ether, lobby entry included')
+const a2 = await createGame(hank, 'private', null, 'Hank')
+await enterGame(ivy, a2, 'Ivy')
+hank.onDisconnectUpdate(etherRemoval(a2)) // armed while Ivy is still online (stale)
+await sleep(300)
+await hank.close()
+await sleep(500)
+check((await owner(`games/${a2}/meta`)) !== null, 'a stale disconnect handler can\'t delete an ether someone is still in')
+const k1 = await createGame(ivy, 'public', 'Forever', 'Ivy', true)
+await leaveGame(ivy, k1)
+const gk = flatten(await owner(`games/${k1}`))
+check(gk && gk.keep && gk.count === 0, 'a kept-forever ether survives its last player leaving')
+check((await owner(`lobby/${k1}`))?.count === 0, 'and stays in the lobby, empty')
+await allowed('someone joins the empty kept ether', () => enterGame(gina, k1, 'Gina'))
+await denied('its last player can\'t delete a kept ether', () => gina.update(etherRemoval(k1)))
+const a3 = await createGame(gina, 'public', 'Auto 3', 'Gina')
+await denied('an empty lobby entry for an auto-delete ether', () =>
+  gina.update({ [`lobby/${a3}`]: { name: 'x', hostName: 'x', host: 'gina', createdAt: 1, count: 0, status: 'playing' } }))
+
 console.log('Etherverse administration')
-// As the database owner (bypassing the rules), like the Firebase console.
-const owner = async (path, method = 'GET', body) =>
-  (await fetch(`http://127.0.0.1:9000/${path}.json?ns=demo-zw-default-rtdb`, {
-    method, headers: { Authorization: 'Bearer owner' }, body: body && JSON.stringify(body)
-  })).json()
 await owner('zigbeeWarsAdmin', 'PUT', await adminRecord('test-password', 1000))
 globalThis.document = { cookie: '' } // admin.js keeps a cookie; Node has none
 globalThis.location = { protocol: 'http:' }

@@ -3,7 +3,21 @@ USER=$DG_FTP_USERNAME
 PASSWORD=$DG_FTP_PASSWORD
 
 echo "First build everything."
-npm run build
+npm run build || exit 1
+
+# Zigbee Wars: test its database rules, then publish them to Firebase BEFORE
+# uploading the site, so the new code never meets old rules. Any failure
+# stops the deploy. Needs Java and a one-time `npx firebase-tools@16.0.0
+# login` with access to the zigbee-wars project. SKIP_ZW_RULES=1 skips this
+# (e.g. on a machine without that login; then publish the rules by hand).
+if [ -z "$SKIP_ZW_RULES" ]; then
+  echo "Testing the Zigbee Wars database rules."
+  npm run test:zw-rules || { echo "Rules tests failed: nothing deployed."; exit 1; }
+  echo "Publishing the Zigbee Wars database rules to Firebase."
+  npx -y firebase-tools@16.0.0 deploy --only database --config zw/firebase.json \
+    --project zigbee-wars --non-interactive \
+    || { echo "Publishing the rules failed (logged in? see AGENTS.md): nothing uploaded."; exit 1; }
+fi
 
 echo "Entering dist directory."
 cd dist

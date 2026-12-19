@@ -5,8 +5,11 @@
 // Data layout. Each part is written separately, so that the database rules
 // (zw/database.rules.json) can check who may write what:
 //
-//   games/<id>/meta     { visibility: 'public'|'private', name, host: uid, hostName, createdAt }
-//                       written once, by the creator
+//   games/<id>/meta     { visibility: 'public'|'private', name, host: uid, hostName,
+//                       createdAt, keep }   written once, by the creator. keep: true =
+//                       "keep it around forever" (until an admin deletes it); otherwise
+//                       the ether is deleted when the last player still online leaves
+//                       or disconnects (players who closed their tab don't count)
 //   games/<id>/state    { status: 'playing'|'over', winner: uid }
 //                       status only moves forward
 //   games/<id>/players/<uid>  { name, joinedAt, alive, online, seat }   only you write
@@ -20,7 +23,7 @@
 //   mag/<id>/<uid>      { n, t, k }  your magazine after your last shot (missile k)
 //                       at server time t: the rules check it against the refill
 //                       rate, and allow exactly one missile per write
-//   lobby/<id>          { name, hostName, host, createdAt, count, status }
+//   lobby/<id>          { name, hostName, host, createdAt, count, status, keep }
 //   ships/<id>/<uid>    slot number             only its owner can read it
 //   online/<uid>        { name }                 who is on the site now ("Player N")
 //
@@ -102,33 +105,37 @@ export function flatten(raw) {
 // Has anyone been blown up yet? Until then, leaving doesn't decide anything.
 export const firstBlood = (g) => Object.keys(g?.kills || {}).length > 0
 
+// Everything an ether is made of (outside zigbeeWarsAdmin), for deleting it.
+// The ether itself goes last: on disconnect the paths are deleted one by one.
+export const etherRemoval = (id) =>
+  Object.fromEntries(['missiles', 'mag', 'ships', 'lobby', 'games'].map((p) => [`${p}/${id}`, null]))
+
+// Would `uid` leaving (or disconnecting) delete this ether? Yes for an
+// auto-delete ether when everybody else in it is offline (or gone).
+export const lastOneOut = (g, uid) =>
+  Boolean(g) && !g.keep && Object.entries(g.players || {}).every(([u, p]) => u === uid || p.online === false)
+
 // Players in joining order: [{ uid, name, joinedAt, alive, online }].
 export const playerList = (game) =>
   Object.entries(game?.players || {})
     .map(([uid, p]) => ({ uid, ...p }))
     .sort((a, b) => a.joinedAt - b.joinedAt)
 
-// The lobby entry that matches the (flattened) game: listed while public and joinable.
+// The lobby entry that matches the (flattened) game: listed while public and
+// joinable (a kept-forever ether stays listed even when empty).
 function lobbyUpdate(id, g, count) {
-  if (!g || g.visibility !== 'public' || g.status === 'over' || count <= 0 || count >= MAX_PLAYERS) {
+  if (!g || g.visibility !== 'public' || g.status === 'over' || count >= MAX_PLAYERS || (count <= 0 && !g.keep)) {
     return { [`lobby/${id}`]: null }
   }
-  return {
-    [`lobby/${id}`]: {
-      name: g.name,
-      hostName: g.hostName,
-      host: g.host,
-      createdAt: g.createdAt,
-      count,
-      status: g.status
-    }
-  }
+  const entry = { name: g.name, hostName: g.hostName, host: g.host, createdAt: g.createdAt, count, status: g.status }
+  if (g.keep) entry.keep = true
+  return { [`lobby/${id}`]: entry }
 }
 
-export async function createGame(db, visibility, name, playerName) {
+export async function createGame(db, visibility, name, playerName, keep = false) {
   const id = db.newKey('games')
   const now = Date.now()
-  const meta = { visibility, host: db.uid, hostName: playerName, createdAt: now }
+  const meta = { visibility, host: db.uid, hostName: playerName, createdAt: now, keep: Boolean(keep) }
   if (visibility === 'public') meta.name = name
   await db.update({
     [`games/${id}/meta`]: meta,
@@ -145,8 +152,8 @@ export async function createGame(db, visibility, name, playerName) {
 export async function enterGame(db, id, playerName) {
   if (!isEtherId(id)) throw new Error('That is not a valid ether link.')
   let g = flatten(await db.get(`games/${id}`))
-  // An ether everybody left is gone (its record stays behind).
-  if (!g || (!g.count && g.host !== db.uid)) throw new Error('This ether does not exist (any more).')
+  // An empty auto-delete ether is gone (deleted, or about to be).
+  if (!g || (!g.count && !g.keep)) throw new Error('This ether does not exist (any more).')
   if (g.players[db.uid]) {
     if (g.players[db.uid].name !== playerName) {
       await db.update({ [`games/${id}/players/${db.uid}/name`]: playerName })
@@ -192,12 +199,15 @@ async function settle(db, id) {
 }
 
 // Leaving frees your seat. After the first kill, if only one player is left
-// alive, they win. (When the last player leaves, the ether's small record stays
-// behind; the rules don't let anyone delete a whole ether.)
+// alive, they win. The last one out of an auto-delete ether deletes it.
 export async function leaveGame(db, id) {
   const g = flatten(await db.get(`games/${id}`))
   const me = g?.players[db.uid]
   if (!me) return
+  if (lastOneOut(g, db.uid)) {
+    await db.update(etherRemoval(id))
+    return
+  }
   const rest = playerList(g).filter((p) => p.uid !== db.uid)
   if (g.status === 'playing' && firstBlood(g)) {
     const alive = rest.filter((p) => p.alive)
@@ -243,7 +253,13 @@ export async function fire(db, id, slot, left) {
     [path]: { by: db.uid, slot, at: db.TIMESTAMP },
     [`mag/${id}/${db.uid}`]: { n: left, t: db.TIMESTAMP, k: key }
   })
-  setTimeout(() => db.update({ [path]: null }).catch(() => {}), MISSILE_TTL_MS)
+  setTimeout(() => {
+    try {
+      db.update({ [path]: null }).catch(() => {})
+    } catch {
+      /* the connection is gone already */
+    }
+  }, MISSILE_TTL_MS)
 }
 
 // Called by a player whose ship was hit by `killer`'s missile on `slot`.

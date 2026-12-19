@@ -15,7 +15,10 @@
       <p v-if="game.name" class="roomname">{{ game.name }}</p>
       <p class="nodes">
         <strong>{{ players.length }}</strong>/{{ MAX_PLAYERS }} nodes ·
-        <strong>{{ alivePlayers.length }}</strong> alive
+        <strong>{{ alivePlayers.length }}</strong> alive ·
+        <span :title="game.keep ? 'Stays until the etherverse administration deletes it' : 'Deleted when the last node leaves'">
+          {{ game.keep ? 'kept forever' : 'auto-delete' }}
+        </span>
       </p>
 
       <!-- Status line -->
@@ -144,7 +147,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   SLOTS, HIDDEN_MS, WARNING_MS, MAG_SIZE, REFILL_MS, MAX_PLAYERS, ABANDON_MS,
-  playerList, flatten, firstBlood, isSlot, enterGame, leaveGame, ensureShip, moveShip, fire, die, claimVictory
+  playerList, flatten, firstBlood, lastOneOut, etherRemoval, isSlot, enterGame, leaveGame, ensureShip, moveShip, fire, die, claimVictory
 } from '../game.js'
 import { NUKED } from '../admin.js'
 
@@ -271,6 +274,7 @@ let unwatchGame = null
 let unwatchMissiles = null
 let stopPresence = null
 let stopLobby = null
+let stopAutoDelete = null
 let leaving = false
 let firstMissiles = true
 const seen = new Set() // keys of missiles we've looked at (tracked or ignored)
@@ -388,7 +392,7 @@ function onGame(raw) {
   // While the host sits alone in a public ether, it's listed only while the
   // host is connected (closing the tab unlists it). Once others are in, the
   // lobby entry is kept up to date as players come and go.
-  const listed = g.host === uid && g.count === 1 && g.status === 'playing' && g.visibility === 'public'
+  const listed = g.host === uid && g.count === 1 && g.status === 'playing' && g.visibility === 'public' && !g.keep
   if (listed && !stopLobby) {
     stopLobby = props.db.whileConnected(`lobby/${props.gameId}`, {
       name: g.name,
@@ -401,6 +405,16 @@ function onGame(raw) {
   } else if (!listed && stopLobby) {
     stopLobby()
     stopLobby = null
+  }
+
+  // The last one online in an auto-delete ether deletes it on disconnect
+  // (closing the tab, losing the network) too, not only with "Leave ether".
+  const last = lastOneOut(g, uid)
+  if (last && !stopAutoDelete) {
+    stopAutoDelete = props.db.onDisconnectUpdate(etherRemoval(props.gameId))
+  } else if (!last && stopAutoDelete) {
+    stopAutoDelete()
+    stopAutoDelete = null
   }
 
   if (g.status !== 'playing' || !g.players[uid].alive) clearFlights()
@@ -419,6 +433,7 @@ async function cleanup() {
   unwatchMissiles?.()
   stopPresence?.()
   stopLobby?.()
+  stopAutoDelete?.()
   if (!game.value?.players?.[uid]) return
   try {
     await leaveGame(props.db, props.gameId)

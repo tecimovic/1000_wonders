@@ -60,6 +60,16 @@
         Last node standing wins.
       </p>
 
+      <div class="lifetime" role="radiogroup" aria-label="When the ether ends">
+        <label :class="{ on: !keep }">
+          <input v-model="keep" type="radio" :value="false" />
+          Auto-delete when last player leaves
+        </label>
+        <label :class="{ on: keep }">
+          <input v-model="keep" type="radio" :value="true" />
+          Keep it around forever
+        </label>
+      </div>
       <div class="actions">
         <form class="public" @submit.prevent="newGame('public')">
           <input
@@ -76,6 +86,8 @@
         Every ether is its own little universe: its missiles never leak into other ethers.
         A public ether is listed in the lobby below, under the name you give it, and anyone
         can join it, even mid-battle. A private ether gives you a link to send to your friends.
+        Either kind vanishes when its last player leaves, unless you keep it around forever
+        (then only the etherverse administration can delete it).
       </p>
       <p v-if="menuError" class="error">{{ menuError }}</p>
 
@@ -87,14 +99,20 @@
             <span class="room">
               <strong>{{ g.name || 'Ether ?' }}</strong>
               <small>
-                {{ g.hostName || 'Someone' }} · {{ g.count || 1 }}/{{ MAX_PLAYERS }} nodes ·
-                {{ (g.count || 1) === 1 ? 'host all alone' : 'battle on' }} · opened {{ ago(g.createdAt) }}
+                {{ g.hostName || 'Someone' }} · {{ g.count ?? 1 }}/{{ MAX_PLAYERS }} nodes ·
+                {{ g.count === 0 ? 'empty' : g.count === 1 ? 'one lonely node' : 'battle on' }}
+                <template v-if="g.keep"> · kept forever</template> · opened {{ ago(g.createdAt) }}
               </small>
             </span>
             <button @click="openGame(g.id)">Join</button>
           </li>
         </ul>
       </section>
+      <p class="issues">
+        Do you think you found an issue? Do you have a suggestion for a feature?
+        <a href="https://github.com/tecimovic/1000_wonders/issues" target="_blank" rel="noopener">Log it here</a>
+        and we may address it, unless we ran out of tokens…
+      </p>
     </main>
   </div>
 </template>
@@ -129,6 +147,7 @@ const gameId = ref(readGameId())
 const adminOpen = ref(readAdmin())
 const lobbyRaw = ref(null)
 const roomName = ref('')
+const keep = ref(false) // "Keep it around forever" instead of auto-delete
 const defaultName = computed(() => defaultRoomName(lobbyRaw.value))
 const now = ref(Date.now())
 
@@ -188,7 +207,7 @@ async function newGame(visibility) {
   menuError.value = ''
   try {
     const name = roomName.value.trim().slice(0, NAME_MAX) || defaultName.value
-    openGame(await createGame(db.value, visibility, visibility === 'public' ? name : null, playerName.value))
+    openGame(await createGame(db.value, visibility, visibility === 'public' ? name : null, playerName.value, keep.value))
     if (visibility === 'public') roomName.value = ''
   } catch (e) {
     menuError.value = e.message
@@ -339,6 +358,13 @@ h2 { font-family: var(--heading); letter-spacing: 0.04em; }
 }
 .you input:focus { outline: none; border-color: var(--red); }
 .tag { font-size: 1.15rem; max-width: 34rem; margin: 0.8rem auto 1.5rem; }
+.lifetime { display: flex; gap: 0.5rem; justify-content: center; flex-wrap: wrap; margin: 0 auto 0.9rem; }
+.lifetime label {
+  display: flex; align-items: center; gap: 0.4rem; cursor: pointer;
+  padding: 0.4rem 0.8rem; border: 1px solid var(--line); border-radius: 6px; color: var(--dim);
+}
+.lifetime label.on { border-color: var(--red); color: var(--text); background: #eb002918; }
+.lifetime input { accent-color: var(--red); margin: 0; }
 .actions { display: flex; gap: 0.8rem; justify-content: center; flex-wrap: wrap; }
 .public { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: center; }
 .public input {
@@ -359,4 +385,9 @@ h2 { font-family: var(--heading); letter-spacing: 0.04em; }
   border-radius: 8px; padding: 0.5rem 0.5rem 0.5rem 1rem; margin-bottom: 0.5rem;
 }
 .empty { color: var(--dim); font-style: italic; }
+.issues {
+  max-width: 30rem; margin: 3rem auto 0; padding-top: 1rem; border-top: 1px solid var(--line);
+  color: var(--dim); font-size: 0.85rem;
+}
+.issues a { color: var(--red); }
 </style>
