@@ -85,6 +85,36 @@
       "$other": {
         ".validate": false
       }
+    },
+    "booze": {
+      ".read": "auth != null",
+      "drinks": {
+        "$key": {
+          ".write": "auth != null && ((!data.exists() && newData.exists() && root.child('men').child(auth.uid).exists() && newData.parent().parent().child('last').child(auth.uid).val() === now) || (!newData.exists() && data.child('at').isNumber() && data.child('at').val() < now - 24060000))",
+          ".validate": "newData.hasChildren(['at', 'by', 'd'])",
+          "at": {
+            ".validate": "newData.isNumber() && newData.val() === now"
+          },
+          "by": {
+            ".validate": "newData.isString() && newData.val() === auth.uid"
+          },
+          "d": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 11 && newData.val() % 1 === 0"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "last": {
+        "$uid": {
+          ".write": "auth != null && ((auth.uid === $uid && newData.exists() && (!data.exists() || (data.isNumber() && data.val() <= now - 3000))) || (!newData.exists() && data.isNumber() && data.val() < now - 24060000))",
+          ".validate": "newData.isNumber() && newData.val() === now"
+        }
+      },
+      "$other": {
+        ".validate": false
+      }
     }
   }
 }

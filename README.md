@@ -70,7 +70,10 @@ Vue 3 apps:
   minute), so keep it going: click the stack of cardboard boxes, and your
   man fetches one, carries it on his head and throws it in (+100). At 1000
   it's big and dangerous. Too big? Click the kiddie pool, and he throws a
-  bucket of water on it instead (−100, with a hiss and a cloud of steam). The top bar shows how long the fire has been burning. Everyone at the fire shares the same fire and sees
+  bucket of water on it instead (−100, with a hiss and a cloud of steam).
+  Or click the pyramid of beer cans and bottles, and he has a drink ("Yummy
+  balkan rakija!"): every drink raises everyone's shared drunkenness by 100
+  (up to 1000), and it wears off by 5 a minute. The top bar shows how long the fire has been burning. Everyone at the fire shares the same fire and sees
   everyone's sighs and throws. Turn the sound on for the crackle. Around Christmas, the same cheesy Santa as in Zigbee Wars
   waves from the join screen.
 

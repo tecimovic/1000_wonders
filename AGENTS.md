@@ -145,15 +145,18 @@ fp/                 "Virtual Fire Pit": sad men around a fire, online, on its
     components/ChristmasOverlay.vue  zw's seasonal greeting, copied (see below).
     config.js         THE place for every number (world, camera, network, fire).
     looks.js          The 8 faces, skin/hair/clothes palettes, random looks.
+    drinks.js         What's in the booze stack: each drink's kind (can,
+                      bottle, shot) and its happy line. Append only.
     man.js            Paints a man as a 24×48 pixel sprite (front/side/back,
                       walk frames). Every face option has a painter here.
     world.js          The fixed camera: project/unproject, walking around the pit.
     scene.js          The picture: sky, ground, props, fire, men, labels; also
                       the errands (fetch, carry, throw a box or a bucket of
-                      water) and what flies into the fire.
+                      water, have a drink) and what flies into the fire.
     audio.js          The crackle, the roar, the "whumpf" and the hiss, synthesized.
     pit.js            Data layout + join/move/carry/leave/ghosts, the fire's
-                      level (fireState), throwOnFire, on the db interface.
+                      level (fireState), throwOnFire, the drunkenness
+                      (drunkLevel), drink, on the db interface.
     playerName.js     The fpName cookie.
     firebaseConfig.js The Firebase web config (empty = local demo mode).
     net/              connect.js, firebaseDb.js, localDb.js + localWorker.js
@@ -684,7 +687,7 @@ kept in the `fpName` cookie (`Path=/fp/`, one year).
 The men can join, **move around** (arrows or WASD, or click/tap the ground
 to walk there; nobody walks into the fire, they go around the stone ring;
 standing still, a man turns to stare into the fire), **feed the fire** with
-cardboard and **douse it** with water.
+cardboard, **douse it** with water, and **drink**.
 
 **The fire has a level**, 0 to 1000 (`FIRE_MAX`), shared by everyone at the
 pit and shown as "Fire N" with a gauge in the top bar. It loses one level
@@ -713,7 +716,21 @@ choke, a cloud of steam goes up with a hiss, someone else grumbles "Who did
 that?!", and the level goes down by 100 (never below 0; water on a dead
 fire does nothing). A man may throw one box or bucket per 3 s
 (`THROW_COOLDOWN_MS`); a refused throw makes him say "Damp cardboard.
-Typical." (or "The bucket leaks. Typical."). Now and then someone mumbles something ("My back...", "Is it
+Typical." (or "The bucket leaks. Typical."). **Booze:** in the front right,
+in front of the gnome, is a pyramid of beer cans and a few bottles (bright,
+labeled "booze", pulsing outline). Click it, and your man walks over, grabs
+a random drink from `DRINKS` in `fp/src/drinks.js` (a can, a bottle or a
+shot), raises it to his mouth with a few glugs, and says its line ("Nice
+beer!", "Yummy balkan rakija!", "Pálinka! Egészségedre!", ...). Everyone
+sees the same drink and the same line: the record stores which one. Each
+drink raises the **general drunkenness**, 0 to 1000 (`DRUNK_MAX`), shared
+by everyone and shown as "Drunk N" with a gauge next to the fire's (with
+"Everybody is sober. Tragic.", "Tipsy.", "Merry." or "Absolutely
+hammered."), by 100 (`DRUNK_STEP`); it wears off by 5 per minute
+(`DRUNK_DECAY_MS`), so from 1000 to sober takes 200 minutes. Above 600,
+half of the mumbles turn sentimental ("I love you guys.", "Let's call my
+ex!"). One drink per 3 s per man (`DRINK_COOLDOWN_MS`); a refused one: "Bottle's
+empty. Typical." Now and then someone mumbles something ("My back...", "Is it
 Monday?"); that's local decoration, every viewer hears different mumbles.
 "Leave" takes your man away; so does closing the tab.
 
@@ -724,7 +741,7 @@ mowed lawn (perspective stripes), wooden fences on three sides, the
 neighbors' houses beyond the back fence (some windows lit, one with a
 flickering TV), a utility pole with sagging wires, a hazy sky with a sad
 moon, bushes, a shed, a cold kettle grill, a plastic lawn chair, a kiddie
-pool (with a rubber duck floating face down), two pink flamingos by the shed, a garden gnome (bearded, of course), plus two
+pool (with a rubber duck floating face down), the booze pyramid, two pink flamingos by the shed, a garden gnome (bearded, of course), plus two
 logs, a stump and beer cans around the fire (all props in `makeScenery()`
 in `scene.js`; none of them block walking). Men are 24×48 sprites scaled by distance (nearest-neighbor), sorted
 far to near, darker the farther they are from the fire. Names and mumbles
@@ -738,7 +755,9 @@ of one browser stand around the same fire (SharedWorker). In dev, `?localdb`
 forces local mode for that tab. Data layout: `men/<uid>` = `{ name, look,
 x, z, seen, carry? }` (`carry`: `'box'` or `'water'`), `fire/throws/<key>` =
 `{ at, by, water? }` (a box, or with `water: true` a bucket) and
-`fire/last/<uid>` = his last throw's time, and `fire/started` = when the
+`fire/last/<uid>` = his last throw's time, `booze/drinks/<key>` = `{ at,
+by, d }` (`d`: which drink, an index into `DRINKS`) and `booze/last/<uid>`
+(the drink cooldown), and `fire/started` = when the
 fire was last lit (documented at the top of `fp/src/pit.js`). The level is
 never stored: every browser computes it from the throws (`fireState`: +100
 per box, -100 per bucket, between 0 and 1000, minus one per minute,
@@ -749,7 +768,9 @@ throws all count and nobody can just set it. Older throws are deleted by
 anyone at the fire (`sweepFire`). The throw that lights a dead fire also
 writes `fire/started` (the rules only allow that together with a throw, at
 the server's time); `fireState` takes the start from the throws when the
-fire went out (burned down or doused) and was lit again within the kept window, and from
+fire went out (burned down or doused) and was lit again within the kept window
+(the drunkenness is computed the same way from the drinks, `drunkLevel`, and
+old drinks are swept the same way, `sweepBooze`), and from
 `fire/started` when it has been burning longer than that. A throw must be by a man at the fire,
 stamped with the server's time and his own uid, written together with his
 `fire/last` stamp, whose rule enforces the cooldown. The rules
@@ -776,14 +797,16 @@ Zigbee Wars keeps its own copy: change one, and decide whether to change both.
 
 All numbers are in `fp/src/config.js` (world bounds, pit radius, camera,
 walk speed, network timing, the fire's max, step, decay, cooldown and
-flame height, name length), and the rules are generated from
+flame height, the drunkenness's max, step, decay and cooldown, name length), and the rules are generated from
 them: after changing one, `npm run test:fp-rules`. The tests
 (`fp/test/rules.test.mjs`) cover the honest flow and the attacks (moving or
 removing someone else, walking off the map, forged looks, extra fields,
 forged heartbeats, ghosts; throws by outsiders, in someone else's name,
 from the past, without the cooldown stamp, too fast, rewritten or deleted
 while fresh, a forged or throw-less start, junk in a bucket, carrying a
-cat) and the level and start math, water included. In dev, `window.__fpDb` is the database
+cat; drinks by outsiders, in someone else's name, from the past, without the
+cooldown stamp, too fast, not in the stack, with extras, or deleted while
+fresh) and the level, start and drunkenness math, water included. In dev, `window.__fpDb` is the database
 connection (for scripted tests, e.g. piling throws up to a full fire in
 local mode). `./deploy` runs them and publishes the rules to
 the project named by `projectId` in `fp/src/firebaseConfig.js` (skipped

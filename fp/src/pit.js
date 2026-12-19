@@ -14,6 +14,13 @@
 //   fire/last/<uid>   = at           his last throw (for the cooldown)
 //   fire/started      = at           when the fire was last lit (went from 0
 //                                    to above 0), written with that throw
+//   booze/drinks/<key> = { at, by, d } one drink: server time, the drinker,
+//                                    and what (an index into DRINKS)
+//   booze/last/<uid>   = at          his last drink (for the cooldown)
+//
+// The general drunkenness is computed from the drinks (drunkLevel), like the
+// fire's level: +DRUNK_STEP each, capped at DRUNK_MAX, minus DRUNK_MAX per
+// DRUNK_DECAY_MS; drinks older than DRUNK_KEEP_MS may be deleted by anyone.
 //
 // The fire's level is computed from the throws (fireState), never stored:
 // +FIRE_STEP per box, -FIRE_STEP per bucket, between 0 and FIRE_MAX, minus FIRE_MAX per FIRE_DECAY_MS,
@@ -26,11 +33,13 @@
 // a heartbeat, and anyone at the fire may remove him.
 import {
   X_MAX, Z_MIN, Z_MAX, PIT_RADIUS, NAME_MAX, MOVE_SEND_MS, HEARTBEAT_MS, STALE_MS, MAX_SHOWN,
-  FIRE_MAX, FIRE_STEP, FIRE_DECAY_MS, FIRE_KEEP_MS
+  FIRE_MAX, FIRE_STEP, FIRE_DECAY_MS, FIRE_KEEP_MS, DRUNK_MAX, DRUNK_STEP, DRUNK_DECAY_MS, DRUNK_KEEP_MS
 } from './config.js'
 import { FACES, isLook } from './looks.js'
+import { DRINKS } from './drinks.js'
 
 export * from './config.js'
+export { DRINKS } from './drinks.js'
 
 export const cleanName = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX)
 const round = (v) => Math.round(v * 100) / 100
@@ -130,11 +139,58 @@ export function throwOnFire(db, what = 'box', lighting = false) {
 
 // Removes throws (and cooldown stamps) too old to matter. Errors don't matter.
 export function sweepFire(db, fire) {
-  const old = db.serverNow() - FIRE_KEEP_MS - 60 * 1000
+  sweepOld(db, 'fire', 'throws', fire, FIRE_KEEP_MS)
+}
+
+function sweepOld(db, root, events, data, keepMs) {
+  const old = db.serverNow() - keepMs - 60 * 1000
   const updates = {}
-  for (const [key, t] of Object.entries(fire?.throws || {})) if (t && t.at < old) updates[`fire/throws/${key}`] = null
-  for (const [uid, at] of Object.entries(fire?.last || {})) if (typeof at === 'number' && at < old) updates[`fire/last/${uid}`] = null
+  for (const [key, t] of Object.entries(data?.[events] || {})) if (t && t.at < old) updates[`${root}/${events}/${key}`] = null
+  for (const [uid, at] of Object.entries(data?.last || {})) if (typeof at === 'number' && at < old) updates[`${root}/last/${uid}`] = null
   if (Object.keys(updates).length) db.update(updates).catch(() => {})
+}
+
+// ── Drinks ─────────────────────────────────────────────────────────────────
+
+// Well-formed drinks, oldest first: [{ key, at, by, d }].
+export function drinkList(drinks) {
+  const list = []
+  for (const [key, t] of Object.entries(drinks || {})) {
+    if (t && Number.isFinite(t.at) && typeof t.by === 'string' && Number.isInteger(t.d) && t.d >= 0 && t.d < DRINKS.length)
+      list.push({ key, at: t.at, by: t.by, d: t.d })
+  }
+  return list.sort((a, b) => a.at - b.at)
+}
+
+// The general drunkenness at server time `now`, from the drinks.
+export function drunkLevel(list, now) {
+  const rate = DRUNK_MAX / DRUNK_DECAY_MS
+  let level = 0
+  let t = now - DRUNK_KEEP_MS
+  for (const t0 of list) {
+    if (t0.at < t) continue
+    const at = Math.min(t0.at, now)
+    level = Math.min(DRUNK_MAX, Math.max(0, level - (at - t) * rate) + DRUNK_STEP)
+    t = at
+  }
+  return Math.max(0, level - (now - t) * rate)
+}
+
+export function watchBooze(db, cb) {
+  return db.watch('booze', (booze) => cb(booze || {}))
+}
+
+// Has a drink (you must be at the fire): d is what, an index into DRINKS.
+// The rules refuse it within DRINK_COOLDOWN_MS of your last one.
+export function drink(db, d = Math.floor(Math.random() * DRINKS.length)) {
+  return db.update({
+    [`booze/drinks/${db.newKey('booze/drinks')}`]: { at: db.TIMESTAMP, by: db.uid, d },
+    [`booze/last/${db.uid}`]: db.TIMESTAMP
+  })
+}
+
+export function sweepBooze(db, booze) {
+  sweepOld(db, 'booze', 'drinks', booze, DRUNK_KEEP_MS)
 }
 
 // A spot on a ring around the fire, inside the bounds, as far from the

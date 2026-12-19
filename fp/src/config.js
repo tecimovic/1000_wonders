@@ -51,5 +51,19 @@ export const THROW_COOLDOWN_MS = 3000
 // How tall the flames are at FIRE_MAX, in meters (2/3 of the way up the screen).
 export const FLAME_MAX_HEIGHT = 3.4
 
+// ── Drunkenness ────────────────────────────────────────────────────────────
+// The general drunkenness, 0..DRUNK_MAX, shared by everyone: each drink adds
+// DRUNK_STEP, and it wears off DRUNK_MAX every DRUNK_DECAY_MS (5 points per
+// minute: from 1000 to sober in 200 minutes). Drinks are kept DRUNK_KEEP_MS
+// (computed like the fire's level, see FIRE_KEEP_MS).
+export const DRUNK_MAX = 1000
+export const DRUNK_STEP = 100
+export const DRUNK_DECAY_MS = (DRUNK_MAX / 5) * 60 * 1000
+export const DRUNK_KEEP_MS = 2 * DRUNK_DECAY_MS
+// A man may drink at most once per this many ms (enforced by the rules).
+export const DRINK_COOLDOWN_MS = 3000
+// How long the drinking animation lasts, in ms.
+export const DRINK_ANIM_MS = 2400
+
 // ── Names ──────────────────────────────────────────────────────────────────
 export const NAME_MAX = 24

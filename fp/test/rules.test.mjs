@@ -3,10 +3,11 @@
 // (it starts the emulator, runs this, and stops it; needs Java).
 import { connectFirebase } from '../src/net/firebaseDb.js'
 import {
-  join, sweepGhosts, throwOnFire, throwList, fireLevel, fireState, sweepFire,
+  join, sweepGhosts, throwOnFire, drink, drinkList, drunkLevel, sweepBooze, DRUNK_MAX, DRUNK_STEP, DRUNK_DECAY_MS, DRUNK_KEEP_MS, DRINK_COOLDOWN_MS, throwList, fireLevel, fireState, sweepFire,
   X_MAX, Z_MIN, Z_MAX, NAME_MAX, STALE_MS, FIRE_MAX, FIRE_STEP, FIRE_DECAY_MS, FIRE_KEEP_MS, THROW_COOLDOWN_MS
 } from '../src/pit.js'
 import { randomLook, FACES, SKINS } from '../src/looks.js'
+import { DRINKS } from '../src/drinks.js'
 
 const NS = 'demo-fp-default-rtdb'
 const config = { apiKey: 'demo', projectId: 'demo-fp', databaseURL: `http://127.0.0.1:9001?ns=${NS}` }
@@ -177,6 +178,46 @@ list = throwList((await bob.get('fire'))?.throws)
 const wet = fireLevel(list, bob.serverNow())
 check(list.some((t) => t.water) && wet > FIRE_STEP - 5 && wet <= FIRE_STEP, `the fire went down to ~${FIRE_STEP} (${wet.toFixed(1)})`)
 await denied('Bob throws water again right away (cooldown)', () => throwOnFire(bob, 'water'))
+
+console.log('Booze')
+{
+  const t0 = 1e12
+  const at = (n) => Array.from({ length: n }, (_, i) => ({ at: t0 + i }))
+  check(Math.abs(drunkLevel(at(3), t0 + 2) - 3 * DRUNK_STEP) < 1, 'three drinks')
+  check(drunkLevel(at(30), t0 + 30) <= DRUNK_MAX, 'capped at DRUNK_MAX')
+  check(Math.abs(drunkLevel(at(30), t0 + 30 + DRUNK_DECAY_MS / 2) - DRUNK_MAX / 2) < 1, 'half sober after half the decay time')
+  check(drunkLevel(at(30), t0 + 30 + DRUNK_DECAY_MS) === 0, 'sober after the whole decay time')
+}
+await allowed('Alice has a drink', async () => {
+  await sleep(DRINK_COOLDOWN_MS + 100)
+  await drink(alice, 1)
+})
+await denied('Alice drinks again right away (cooldown)', () => drink(alice, 0))
+await allowed('Bob has a drink', () => drink(bob))
+let drinks = drinkList((await alice.get('booze'))?.drinks)
+check(drinks.length === 2 && drinks.some((x) => x.by === 'alice' && x.d === 1), `2 drinks, Alice's is rakija (${drinks.length})`)
+const drunk = drunkLevel(drinks, alice.serverNow())
+check(drunk > 2 * DRUNK_STEP - 2 && drunk <= 2 * DRUNK_STEP, `drunkenness ~ ${2 * DRUNK_STEP} (${drunk.toFixed(1)})`)
+await denied('Nobody (not at the fire) drinks', async () => drink(await as('nobody3')))
+await denied('A drink that is not in the stack', async () => {
+  await sleep(DRINK_COOLDOWN_MS + 100)
+  await drink(alice, DRINKS.length)
+})
+await denied('A drink in someone else\'s name', () =>
+  alice.update({ 'booze/drinks/y1': { at: alice.TIMESTAMP, by: 'bob', d: 0 }, 'booze/last/alice': alice.TIMESTAMP }))
+await denied('A drink from the past', () =>
+  alice.update({ 'booze/drinks/y2': { at: 1, by: 'alice', d: 0 }, 'booze/last/alice': alice.TIMESTAMP }))
+await denied('A drink without the cooldown stamp', () => alice.update({ 'booze/drinks/y3': { at: alice.TIMESTAMP, by: 'alice', d: 0 } }))
+await denied('A drink with extras', () =>
+  alice.update({ 'booze/drinks/y4': { at: alice.TIMESTAMP, by: 'alice', d: 0, liters: 9 }, 'booze/last/alice': alice.TIMESTAMP }))
+await denied('Mallory sobers everyone up (deletes a fresh drink)', () => mallory.update({ [`booze/drinks/${drinks[0].key}`]: null }))
+await denied('Mallory writes junk into booze/', () => mallory.update({ 'booze/level': 0 }))
+await owner('booze/drinks/ancient', 'PUT', { at: Date.now() - DRUNK_KEEP_MS - 120000, by: 'zed', d: 0 })
+await allowed('Anyone may sweep drinks too old to matter', async () => {
+  sweepBooze(mallory, await mallory.get('booze'))
+  await sleep(300)
+})
+check((await owner('booze/drinks/ancient')) === null && drinkList((await owner('booze'))?.drinks).length === 2, 'the ancient drink is gone, the fresh ones stay')
 
 console.log('Leaving')
 await allowed('Alice leaves', () => a.leave())

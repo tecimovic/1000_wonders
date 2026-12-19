@@ -3,7 +3,8 @@ import { ref, shallowRef, computed, onMounted, onBeforeUnmount } from 'vue'
 import { connect } from './net/connect.js'
 import {
   watchMen, sweepGhosts, join, spawnPoint, cleanName, watchFire, sweepFire, throwOnFire,
-  NAME_MAX, STALE_MS, FIRE_MAX, FIRE_STEP
+  watchBooze, sweepBooze, drink,
+  NAME_MAX, STALE_MS, FIRE_MAX, FIRE_STEP, DRUNK_MAX, DRUNK_STEP
 } from './pit.js'
 import { FACES, randomLook, randomFace, randomClothes } from './looks.js'
 import { createScene } from './scene.js'
@@ -24,19 +25,27 @@ const joined = shallowRef(null) // the handle from join()
 const joining = ref(false)
 const soundOn = ref(localStorage.getItem('fpSound') !== 'off')
 const fireLevel = ref(0)
+const drunkLevel = ref(0)
 const burningMin = ref(null) // minutes since the fire was lit, or null while it's out
 
 let scene = null
 let stopWatch = null
 let stopFire = null
+let stopBooze = null
 let sweepTimer = null
 let levelTimer = null
 let lastAll = {}
 let lastFire = {}
+let lastBooze = {}
 
 const faceName = computed(() => FACES[look.value.face].name)
 const count = computed(() => men.value.size)
 const firePct = computed(() => (fireLevel.value / FIRE_MAX) * 100)
+const drunkPct = computed(() => (drunkLevel.value / DRUNK_MAX) * 100)
+const drunkText = computed(() =>
+  drunkLevel.value === 0 ? 'Everybody is sober. Tragic.'
+    : drunkLevel.value > DRUNK_MAX * 0.8 ? 'Absolutely hammered.'
+      : drunkLevel.value > DRUNK_MAX * 0.4 ? 'Merry.' : 'Tipsy.')
 const fireText = computed(() =>
   fireLevel.value === 0 ? 'The fire is out. Somebody get cardboard.'
     : fireLevel.value > FIRE_MAX * 0.8 ? 'Big and dangerous.'
@@ -67,6 +76,7 @@ async function sitDown() {
     saveName(n)
     sweepGhosts(db.value, lastAll)
     sweepFire(db.value, lastFire)
+    sweepBooze(db.value, lastBooze)
     const h = await join(db.value, { name: n, look: look.value }, spawnPoint(men.value))
     joined.value = h
     scene.setMe({ x: h.state.x, z: h.state.z })
@@ -133,13 +143,15 @@ onMounted(async () => {
     onWhoosh: () => soundOn.value && audio.whoosh(),
     onHiss: () => soundOn.value && audio.hiss(),
     onCarry: (what) => joined.value?.carry(what),
-    onThrow: (what) => throwOnFire(db.value, what, scene.fire().level === 0)
+    onThrow: (what) => throwOnFire(db.value, what, scene.fire().level === 0),
+    onDrink: () => drink(db.value)
   })
   levelTimer = setInterval(() => {
     const fire = scene.fire()
     fireLevel.value = Math.round(fire.level)
     burningMin.value = fire.since === null || !db.value ? null : Math.max(0, Math.floor((db.value.serverNow() - fire.since) / 60000))
     audio.setIntensity(fireLevel.value / FIRE_MAX)
+    drunkLevel.value = Math.round(scene.drunk())
   }, 250)
   window.addEventListener('keydown', keydown)
   window.addEventListener('keyup', keyup)
@@ -152,6 +164,10 @@ onMounted(async () => {
       lastAll = all
       scene.setMen(m, db.value.uid)
     })
+    stopBooze = watchBooze(db.value, (booze) => {
+      lastBooze = booze
+      scene.setBooze(booze)
+    })
     stopFire = watchFire(db.value, (fire) => {
       lastFire = fire
       scene.setFire(fire, db.value.serverNow)
@@ -162,6 +178,7 @@ onMounted(async () => {
       if (!joined.value) return
       sweepGhosts(db.value, lastAll)
       sweepFire(db.value, lastFire)
+      sweepBooze(db.value, lastBooze)
     }, STALE_MS / 2)
     status.value = ''
   } catch (e) {
@@ -174,6 +191,7 @@ onBeforeUnmount(() => {
   scene?.destroy()
   stopWatch?.()
   stopFire?.()
+  stopBooze?.()
   clearInterval(sweepTimer)
   clearInterval(levelTimer)
   window.removeEventListener('keydown', keydown)
@@ -192,6 +210,11 @@ onBeforeUnmount(() => {
         <span>Fire {{ fireLevel }}</span>
         <span class="gauge"><span :style="{ width: firePct + '%' }"></span></span>
         <span class="burning">{{ burningText }}</span>
+      </div>
+      <div class="meter drunk" :title="drunkText" role="meter" :aria-valuenow="drunkLevel" aria-valuemin="0" :aria-valuemax="DRUNK_MAX" aria-label="Drunkenness">
+        <span>Drunk {{ drunkLevel }}</span>
+        <span class="gauge"><span :style="{ width: drunkPct + '%' }"></span></span>
+        <span class="burning">{{ drunkText }}</span>
       </div>
       <div class="right">
         <button class="small" @click="toggleSound" :title="soundOn ? 'Mute the crackle' : 'Hear the crackle'">
@@ -235,7 +258,7 @@ onBeforeUnmount(() => {
       </section>
 
       <p v-else class="help">
-        {{ fireText }} Cardboard feeds the fire (+{{ FIRE_STEP }}), water douses it (−{{ FIRE_STEP }}).
+        {{ fireText }} Cardboard feeds the fire (+{{ FIRE_STEP }}), water douses it (−{{ FIRE_STEP }}), booze is booze (+{{ DRUNK_STEP }} drunk).
         Arrows / WASD or click to walk.
       </p>
     </main>
@@ -313,6 +336,12 @@ html, body {
   height: 100%;
   background: linear-gradient(90deg, #a0220c, #ff7a1a, #ffe066);
   transition: width 0.25s;
+}
+.meter.drunk {
+  color: #f0c060;
+}
+.meter.drunk .gauge span {
+  background: linear-gradient(90deg, #6b4a10, #d8a020, #fff0a0);
 }
 .right {
   display: flex;
@@ -449,7 +478,9 @@ input {
   pointer-events: none;
 }
 @media (max-width: 520px) {
-  .bar { gap: 0.5rem; padding: 0.6rem 0.5rem; }
+  .bar { gap: 0.5rem; padding: 0.6rem 0.5rem; flex-wrap: wrap; }
+  .meter { flex: 1 1 40%; justify-content: flex-start; }
+  .burning { text-align: left; }
   .bar h1 { font-size: 8px; }
   .meter .gauge { width: 40px; }
   .card { position: static; transform: none; margin-top: 0.5rem; }

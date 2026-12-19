@@ -7,20 +7,25 @@
 //     screen resolution, for crisp names and mumbles
 //     hooks: { onMove(x, z), onPop(strength), onWhoosh(), onHiss(),
 //              onCarry('box' | 'water' | null),
-//              onThrow('box' | 'water') → Promise (rejects if it was refused) }
+//              onThrow('box' | 'water') → Promise (rejects if it was refused),
+//              onDrink() → Promise (rejects if it was refused) }
 //   scene.setMen(map, myUid)     men from the database (Map uid → man)
 //   scene.setFire(fire, now)     the fire/ data, and the server clock (a function)
 //   scene.setMe({ x, z } | null) start walking yourself (or stop: spectator)
 //   scene.keys                   a Set of held directions: 'up' 'down' 'left' 'right'
-//   scene.walkTo(sx, sy)         click: walk there, or fetch cardboard / water
-//   scene.clickableAt(sx, sy)    'box' (the cardboard stack), 'water' (the pool) or null
+//   scene.setBooze(booze)        the booze/ data (drinks)
+//   scene.walkTo(sx, sy)         click: walk there, fetch cardboard / water, or have a drink
+//   scene.clickableAt(sx, sy)    'box' (the cardboard), 'water' (the pool), 'booze' or null
+//   scene.drunk()                the general drunkenness now (0..DRUNK_MAX)
 //   scene.fire()                 the fire now: { level (0..FIRE_MAX), since (server ms, or null) }
 //   scene.destroy()
 import {
-  SCREEN_W, SCREEN_H, HORIZON_Y, MAN_HEIGHT, WALK_SPEED, PIT_RADIUS, X_MAX, Z_MIN, Z_MAX, FIRE_MAX, FLAME_MAX_HEIGHT
+  SCREEN_W, SCREEN_H, HORIZON_Y, MAN_HEIGHT, WALK_SPEED, PIT_RADIUS, X_MAX, Z_MIN, Z_MAX, FIRE_MAX, FLAME_MAX_HEIGHT,
+  DRUNK_MAX, DRINK_ANIM_MS
 } from './config.js'
 import { project, unproject, step, clampToWorld, CAMERA_Z, KEEP_OUT } from './world.js'
-import { throwList, fireState } from './pit.js'
+import { throwList, fireState, drinkList, drunkLevel } from './pit.js'
+import { DRINKS } from './drinks.js'
 import { manSprite, SPRITE_W, SPRITE_H } from './man.js'
 
 // Things the men mumble, now and then. Local only: everybody hears different ones.
@@ -48,11 +53,25 @@ const CARDBOARD = [196, 150, 86]
 // The kiddie pool: where the water comes from (and where a man stands to fill his bucket).
 const POOL = { x: 5.3, z: 1.2, r: 0.9 }
 const WATER_PICKUP = { x: 4.15, z: 0.85 }
-const PICKUPS = { box: PICKUP, water: WATER_PICKUP }
+// The booze: a pyramid of beer cans and some bottles, front right, in front
+// of the gnome (and where a man stands to grab one).
+const BOOZE = { x: 3.1, z: -3.5 }
+const BOOZE_PICKUP = { x: 2.25, z: -3.2 }
+const PICKUPS = { box: PICKUP, water: WATER_PICKUP, booze: BOOZE_PICKUP }
+const CANS = [[200, 50, 50], [50, 90, 180], [210, 170, 60], [60, 140, 70]]
+const BOTTLES = [
+  { dx: 0.5, h: 0.46, rgb: [40, 120, 60] }, { dx: 0.62, h: 0.5, rgb: [230, 210, 140] }, // rakija, clear
+  { dx: 0.74, h: 0.44, rgb: [110, 60, 30] }
+]
 const BUCKET = [150, 160, 172]
 const WATER = [90, 160, 235]
 // Said by somebody else when the fire gets doused.
 const DOUSED = ['Hey!', 'Why?!', 'Who did that?!', 'Oh, come on.', 'Typical.']
+// Grumbles when everybody's had a few.
+const DRUNK = [
+  'I love you guys.', 'Who wants to hear me sing?', 'One more.', 'Where are my keys?',
+  "I'm not drunk.", "Let's call my ex!", 'You are my best friend.', 'The fire is spinning.'
+]
 const TAPE = [222, 200, 140]
 // How long a thrown box flies (s).
 const ARC_S = 0.75
@@ -96,6 +115,9 @@ export function createScene(canvas, labels, hooks = {}) {
   let boxesRect = null // the stack's bounding box on screen
   let poolRect = null // the pool's
   let douse = 0 // the fire choking after a bucket of water lands
+  let boozeRect = null // the booze stack's bounding box on screen
+  let drinks = [] // well-formed drinks, oldest first
+  let seenDrinks = null // keys already known (null until the first load)
   let nextPop = 0
   let nextGrumble = 3
   let flicker = 1
@@ -135,6 +157,25 @@ export function createScene(canvas, labels, hooks = {}) {
     }
   }
 
+  // New drinks (after the first load): the drinker raises his drink and says
+  // what it is, on every screen.
+  function setBooze(booze) {
+    drinks = drinkList(booze.drinks)
+    if (!seenDrinks) {
+      seenDrinks = new Set(drinks.map((d) => d.key))
+      return
+    }
+    for (const d of drinks) {
+      if (seenDrinks.has(d.key)) continue
+      seenDrinks.add(d.key)
+      const s = shown.get(d.by)
+      if (!s || serverNow() - d.at > 8000) continue
+      s.drinking = { from: time, kind: DRINKS[d.d].kind }
+      say(s, DRINKS[d.d].say)
+    }
+  }
+  const drunk = () => drunkLevel(drinks, serverNow())
+
   const fireNow = () => fireState(throws, serverNow(), started)
   const level = () => fireNow().level
 
@@ -161,7 +202,8 @@ export function createScene(canvas, labels, hooks = {}) {
   const goTo = (t) => (me.path = plan(me.x, me.z, t))
 
   const inRect = (r, sx, sy) => r && sx >= r.x0 - 2 && sx <= r.x1 + 2 && sy >= r.y0 - 2 && sy <= r.y1 + 2
-  const clickableAt = (sx, sy) => (inRect(boxesRect, sx, sy) ? 'box' : inRect(poolRect, sx, sy) ? 'water' : null)
+  const clickableAt = (sx, sy) =>
+    inRect(boxesRect, sx, sy) ? 'box' : inRect(poolRect, sx, sy) ? 'water' : inRect(boozeRect, sx, sy) ? 'booze' : null
 
   function walkTo(sx, sy) {
     if (!me) return
@@ -207,8 +249,18 @@ export function createScene(canvas, labels, hooks = {}) {
         if (++job.tries > 2) return cancelJob()
         return goTo(at)
       }
+      if (job.kind === 'booze') {
+        // A drink, right here: the drinking itself is shown when the drink
+        // comes back from the database (on every screen alike).
+        job.phase = 'drinking'
+        job.t = DRINK_ANIM_MS / 1000
+        Promise.resolve(hooks.onDrink?.()).catch(() => say(shown.get(myUid), "Bottle's empty. Typical."))
+        return
+      }
       job.phase = 'pickup'
       job.t = 0.45
+    } else if (job.phase === 'drinking') {
+      if ((job.t -= dt) <= 0) me.job = null
     } else if (job.phase === 'pickup') {
       if ((job.t -= dt) > 0) return
       setCarry(job.kind)
@@ -285,7 +337,8 @@ export function createScene(canvas, labels, hooks = {}) {
       nextGrumble = 5 + Math.random() * 9
       const list = [...shown.values()]
       const s = list[Math.floor(Math.random() * list.length)]
-      const pool = heat === 0 && Math.random() < 0.6 ? COLD : heat > 0.8 && Math.random() < 0.6 ? HOT : GRUMBLES
+      const pool = drunk() > DRUNK_MAX * 0.6 && Math.random() < 0.5 ? DRUNK
+        : heat === 0 && Math.random() < 0.6 ? COLD : heat > 0.8 && Math.random() < 0.6 ? HOT : GRUMBLES
       s.say = pool[Math.floor(Math.random() * pool.length)]
       s.sayUntil = time + 3.2
     }
@@ -498,7 +551,42 @@ export function createScene(canvas, labels, hooks = {}) {
     const L = light(p.x, p.z)
     const col = (rgb, base = 0.45, gain = 0.7) => shadeRgb(rgb, base + L * gain)
     const R = (x0, y0, x1, y1) => ctx.fillRect(Math.round(x0), Math.round(y0), Math.max(1, Math.round(x1 - x0)), Math.max(1, Math.round(y1 - y0)))
-    if (p.type === 'boxes') {
+    if (p.type === 'booze') {
+      // A pyramid of beer cans and a few bottles: click it to have a drink.
+      // Bright even without a fire, like the cardboard.
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+      const box = (x, y, w, h, rgb) => {
+        const a = project(x - w / 2, y, p.z)
+        const b = project(x + w / 2, y + h, p.z)
+        ctx.fillStyle = col(rgb, 0.8, 0.3)
+        R(a.sx, b.sy, b.sx, a.sy)
+        x0 = Math.min(x0, a.sx); x1 = Math.max(x1, b.sx); y0 = Math.min(y0, b.sy); y1 = Math.max(y1, a.sy)
+        return { a, b }
+      }
+      const cw = 0.15
+      const ch = 0.22
+      let n = 0
+      for (let row = 0; row < 4; row++) {
+        for (let i = 0; i < 4 - row; i++) {
+          const cx = p.x - 0.42 + (i + row / 2) * (cw + 0.02)
+          const { a, b } = box(cx, row * ch, cw, ch, CANS[n++ % CANS.length])
+          ctx.fillStyle = col([215, 215, 225], 0.8, 0.3) // the silver top
+          R(a.sx, b.sy, b.sx, b.sy + Math.max(1, (a.sy - b.sy) / 6))
+        }
+      }
+      for (const bt of BOTTLES) {
+        const bx = p.x + bt.dx - 0.2
+        box(bx, 0, 0.11, bt.h * 0.65, bt.rgb)
+        box(bx, bt.h * 0.65, 0.05, bt.h * 0.35, bt.rgb) // the neck
+        box(bx, bt.h * 0.25, 0.11, bt.h * 0.18, [235, 228, 210]) // the label
+      }
+      boozeRect = { x0, y0, x1, y1 }
+      if (me && !me.job) {
+        ctx.strokeStyle = `rgba(255,200,90,${0.35 + 0.3 * Math.sin(time * 3 + 3)})`
+        ctx.lineWidth = 1
+        ctx.strokeRect(Math.round(x0) - 1.5, Math.round(y0) - 1.5, Math.round(x1 - x0) + 3, Math.round(y1 - y0) + 3)
+      }
+    } else if (p.type === 'boxes') {
       // The cardboard stack: click it to feed the fire. Its screen box is
       // remembered for clicks.
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
@@ -799,6 +887,36 @@ export function createScene(canvas, labels, hooks = {}) {
       ctx.stroke()
       y -= bh + Math.round(bw / 2)
     }
+    // Drinking: the drink comes up to his mouth, tips, and goes down again,
+    // with a few glugs bubbling up.
+    if (s.drinking) {
+      const t = (time - s.drinking.from) / (DRINK_ANIM_MS / 1000)
+      if (t >= 1) s.drinking = null
+      else {
+        const up = Math.min(1, t * 5, (1 - t) * 5)
+        const side = flip ? -1 : 1
+        const mouthY = q.sy - h + h * 0.29
+        const hx = q.sx + side * (0.22 - 0.1 * up) * q.k
+        const hy = lerp(q.sy - h * 0.38, mouthY, up)
+        const k = s.drinking.kind
+        const len = (k === 'bottle' ? 0.3 : k === 'can' ? 0.16 : 0.08) * q.k
+        const wid = (k === 'shot' ? 0.06 : 0.08) * q.k
+        ctx.save()
+        ctx.translate(Math.round(hx), Math.round(hy))
+        ctx.rotate(-side * (up * (2.1 + 0.25 * Math.sin(time * 6))))
+        ctx.fillStyle = shadeRgb(k === 'bottle' ? [40, 120, 60] : k === 'can' ? [200, 50, 50] : [220, 230, 240], 0.45 + L * 0.6)
+        ctx.fillRect(Math.round(-wid / 2), Math.round(-len), Math.max(1, Math.round(wid)), Math.max(2, Math.round(len)))
+        if (k === 'bottle') ctx.fillRect(Math.round(-wid / 4), Math.round(-len * 1.4), Math.max(1, Math.round(wid / 2)), Math.round(len * 0.4))
+        ctx.restore()
+        if (up === 1) {
+          ctx.fillStyle = 'rgba(255,255,255,0.8)'
+          for (let j = 0; j < 3; j++) {
+            const ph = (time * 1.5 + j / 3) % 1
+            ctx.fillRect(Math.round(hx + side * 2 + Math.sin(j * 4 + time * 5)), Math.round(mouthY - 3 - ph * 10), 1, 1)
+          }
+        }
+      }
+    }
     s.screen = { x: q.sx, y, z: s.z, mine: id === myUid }
   }
 
@@ -823,6 +941,7 @@ export function createScene(canvas, labels, hooks = {}) {
       lctx.font = `${Math.round(fs * 0.8)}px "Press Start 2P", monospace`
       if (boxesRect) outlined('cardboard', ((boxesRect.x0 + boxesRect.x1) / 2) * k, boxesRect.y0 * k - pad, '#c8a870', dpr)
       if (poolRect) outlined('water', ((poolRect.x0 + poolRect.x1) / 2) * k, poolRect.y0 * k - pad, '#8cc8f0', dpr)
+      if (boozeRect) outlined('booze', ((boozeRect.x0 + boozeRect.x1) / 2) * k, boozeRect.y0 * k - pad, '#f0c060', dpr)
       lctx.font = `${fs}px "Press Start 2P", monospace`
     }
     const list = [...shown.values()].filter((s) => s.screen).sort((a, b) => a.screen.z - b.screen.z)
@@ -986,6 +1105,8 @@ export function createScene(canvas, labels, hooks = {}) {
     setMe,
     walkTo,
     clickableAt,
+    setBooze,
+    drunk,
     fire: fireNow,
     destroy: () => cancelAnimationFrame(raf)
   }
@@ -1038,6 +1159,7 @@ function makeScenery() {
     { type: 'flamingo', x: -6.9, z: 2.8, flip: true },
     { type: 'gnome', x: 4.6, z: -2.6 },
     { type: 'boxes', x: BOXES.x, z: BOXES.z },
+    { type: 'booze', x: BOOZE.x, z: BOOZE.z },
     { type: 'pole', x: 7.5, z: fence.back + 2.5, h: 9 }
   ]
   // Bushes along the back fence.

@@ -6,8 +6,11 @@
 // Firebase gotcha (learned in Zigbee Wars): a type error fails the WHOLE
 // expression, even the other side of an ||, hence the isNumber() guards.
 
-import { X_MAX, Z_MIN, Z_MAX, NAME_MAX, STALE_MS, FIRE_KEEP_MS, THROW_COOLDOWN_MS } from '../src/config.js'
+import {
+  X_MAX, Z_MIN, Z_MAX, NAME_MAX, STALE_MS, FIRE_KEEP_MS, THROW_COOLDOWN_MS, DRUNK_KEEP_MS, DRINK_COOLDOWN_MS
+} from '../src/config.js'
 import { FACES, SKINS, HAIRS, PATTERNS } from '../src/looks.js'
+import { DRINKS } from '../src/drinks.js'
 
 const str = (min, max) =>
   `newData.isString() && newData.val().length >= ${min} && newData.val().length <= ${max}`
@@ -57,7 +60,7 @@ export function buildRules() {
             // removal of one too old to matter.
             '.write': `auth != null && ((!data.exists() && newData.exists() && root.child('men').child(auth.uid).exists() && ` +
               `newData.parent().parent().child('last').child(auth.uid).val() === now) || ` +
-              `(!newData.exists() && ${old("data.child('at')")}))`,
+              `(!newData.exists() && ${old("data.child('at')", FIRE_KEEP_MS)}))`,
             '.validate': "newData.hasChildren(['at', 'by'])",
             at: { '.validate': 'newData.isNumber() && newData.val() === now' },
             by: { '.validate': 'newData.isString() && newData.val() === auth.uid' },
@@ -70,7 +73,7 @@ export function buildRules() {
             // Your own, at most once per THROW_COOLDOWN_MS; or removing one
             // too old to matter.
             '.write': `auth != null && ((auth.uid === $uid && newData.exists() && (!data.exists() || ` +
-              `(data.isNumber() && data.val() <= now - ${THROW_COOLDOWN_MS}))) || (!newData.exists() && ${old('data')}))`,
+              `(data.isNumber() && data.val() <= now - ${THROW_COOLDOWN_MS}))) || (!newData.exists() && ${old('data', FIRE_KEEP_MS)}))`,
             '.validate': 'newData.isNumber() && newData.val() === now'
           }
         },
@@ -81,12 +84,37 @@ export function buildRules() {
           '.validate': 'newData.isNumber() && newData.val() === now'
         },
         $other: no
+      },
+      booze: {
+        '.read': 'auth != null',
+        drinks: {
+          $key: {
+            // A new drink: by a man at the fire, together with his cooldown
+            // stamp (booze/last). Or the removal of one too old to matter.
+            '.write': `auth != null && ((!data.exists() && newData.exists() && root.child('men').child(auth.uid).exists() && ` +
+              `newData.parent().parent().child('last').child(auth.uid).val() === now) || ` +
+              `(!newData.exists() && ${old("data.child('at')", DRUNK_KEEP_MS)}))`,
+            '.validate': "newData.hasChildren(['at', 'by', 'd'])",
+            at: { '.validate': 'newData.isNumber() && newData.val() === now' },
+            by: { '.validate': 'newData.isString() && newData.val() === auth.uid' },
+            d: { '.validate': int(0, DRINKS.length - 1) },
+            $other: no
+          }
+        },
+        last: {
+          $uid: {
+            '.write': `auth != null && ((auth.uid === $uid && newData.exists() && (!data.exists() || ` +
+              `(data.isNumber() && data.val() <= now - ${DRINK_COOLDOWN_MS}))) || (!newData.exists() && ${old('data', DRUNK_KEEP_MS)}))`,
+            '.validate': 'newData.isNumber() && newData.val() === now'
+          }
+        },
+        $other: no
       }
     }
   }
 }
 
-// `d` (a rules expression for a stored time) is older than the fire window.
-function old(d) {
-  return `${d}.isNumber() && ${d}.val() < now - ${FIRE_KEEP_MS + 60 * 1000}`
+// `d` (a rules expression for a stored time) is older than keepMs (+ a minute).
+function old(d, keepMs) {
+  return `${d}.isNumber() && ${d}.val() < now - ${keepMs + 60 * 1000}`
 }
