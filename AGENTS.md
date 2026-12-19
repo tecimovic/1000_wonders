@@ -101,16 +101,23 @@ zw/                 "Zigbee Wars 2.0": an online multiplayer game on Firebase. �
   index.html,       See "zw: Zigbee Wars" below.
   vite.config.js,
   favicon.svg
-  database.rules.json   Firebase Realtime Database rules (paste into console).
+  database.rules.json   Firebase Realtime Database rules: GENERATED, don't edit.
+  rules/database.rules.mjs  The rules as code; `npm run build:zw-rules`
+                    writes database.rules.json from it.
   firebase.json     Emulator config, for the rules tests.
   test/rules.test.mjs   Tests the rules with the real game code (see below).
   scripts/admin-setup.mjs   Makes the zigbeeWarsAdmin record (admin password).
+  scripts/build-rules.mjs   Runs the rules generator (npm run build:zw-rules).
   src/
     App.vue           Menu: your name, New public/private game, lobby.
     playerName.js     The player-name cookie.
     components/GameView.vue   One game: the 16 channels, players, result.
     components/AdminView.vue  Etherverse administration (password, ethers, wipe).
+    components/ChristmasOverlay.vue  Seasonal greeting (Dec 18 – Jan 2).
     admin.js          Admin login (PBKDF2 proof), nuke an ether, wipe.
+    config.js         THE place for every number: magazine (MAX_MISSILE),
+                      reload (MISSILE_RELOAD_RATE), missile timing, player
+                      cap, channels, name lengths, admin login length.
     game.js           Game logic and data layout (on the db interface below).
     firebaseConfig.js The Firebase web config (public, not a secret).
     net/              connect.js picks firebaseDb.js, or localDb.js (a fake:
@@ -386,10 +393,22 @@ new ether" (lifetime, public with a name, private), a one-paragraph summary
 of the rules, four "Newsflash" quotes in a 2×2 grid (`NEWSFLASHES` in
 `zw/src/App.vue`: three fans of 1.0 and one weary "Claude", whose card
 shows a green "Correction" overlay on hover, focus or tap: `rebuttal`, signed
-"Actual Claude, during creation of this fake newsflash!". It says "111
+"Actual Claude, during creation of this fake newsflash!", followed by the
+"Author of Zigbee Wars" apologizing (and hoping for a good word during the
+AI takeover). Claude's reply says "111
 passing tests", the count at the time: it's a quote, so leave it. All
 the owner's words: keep them verbatim, "straffing" and ":(" included), the live
-statistics, and the issue blurb. That blurb invites players to log issues and feature ideas at
+statistics, and the issue blurb.
+
+**Christmas.** From December 18 to January 2 (the visitor's local date),
+the menu shows a deliberately cheesy greeting, "Merry Christmas and Happy
+New Year!", with Santa waving, a twinkling tree, presents, a snowman,
+blinking lights and falling snow, in a candy-cane frame
+(`ChristmasOverlay.vue`, all inline SVG and CSS). It must never cover what
+players need: on screens 1360 px or wider it's fixed in the empty margin
+left of the menu, on narrower ones it's a card at the very bottom. × hides
+it for the visit (sessionStorage). Not shown in battles or the admin page,
+and never on other dates. In dev, `?xmas=1` / `?xmas=0` forces it on/off. That blurb invites players to log issues and feature ideas at
 https://github.com/tecimovic/1000_wonders/issues ("unless we ran out of
 tokens…").
 
@@ -410,7 +429,7 @@ host is still alone. "New private ether" gives a link (`/zw/?ether=<id>`; old `?
 anyone. There's **no waiting room**: the battle is on as soon as the ether
 is created, so the creator can sit in it alone (fly around, fire at
 nothing) while others join, mid-battle too (the ether shows an invite link), until it has 32 players
-(`MAX_PLAYERS` in `game.js`, the one place to change the cap). The 33rd gets "Maximum ether congestion reached, no more nodes can join the
+(`MAX_PLAYERS` in `zw/src/config.js`). The 33rd gets "Maximum ether congestion reached, no more nodes can join the
 network." Leaving an ether frees the slot.
 
 When creating an ether (public or private), the player picks its
@@ -430,11 +449,11 @@ Each player has a rocket-ship on one of 16 channels, 11 to 26 (Zigbee's
 and Fire (buttons, or ← → and Space). There are **no turns**: everybody
 moves and fires at any time. A missile is fired on the shooter's *own*
 current channel and goes to **all other players**, on that channel. Each
-ship has a **magazine of 5 missiles** (`MAG_SIZE`) that can be fired as fast
-as you like; it refills one missile per second (`REFILL_MS`), and when it's
+ship has a **magazine of 8 missiles** (`MAX_MISSILE`) that can be fired as fast
+as you like; it reloads one missile every 500 ms (`MISSILE_RELOAD_RATE`), and when it's
 empty you wait. The magazine is shown under the channels and counted in the
 shooter's own browser. An incoming missile flies unseen for 1 s
-(`HIDDEN_MS`), then shows up for 0.5 s (`WARNING_MS`) before it strikes: the
+(`MISSILE_HIDDEN_MS`), then shows up for 0.5 s (`MISSILE_WARNING_MS`) before it strikes: the
 target can move out of the way. A ship on that channel when it strikes is
 blown up; its player is out and watches the rest. The **last node
 standing wins**. After the first kill (`firstBlood` in `game.js`), so does
@@ -466,7 +485,7 @@ so that **`zw/database.rules.json` can check every write**:
 - A missile must be yours, on channel 11–26, stamped with the server's
   time, with nothing else in it, and come with your **magazine record**
   (`mag/<game>/<uid>`: rounds left, server time, and the missile's key). The
-  rules check the magazine against the refill rate (with 0.5 s of slack for
+  rules check the magazine against the refill rate (with half a round, 0.25 s, of slack for
   network jitter) and allow exactly one missile per write.
 - Ship positions (`ships/<game>/<uid>`) are readable only by their owner, so
   *every target's* own browser times each missile and reports its own death.
@@ -474,9 +493,10 @@ so that **`zw/database.rules.json` can check every write**:
   anywhere.
 - Only the last player online may delete an auto-delete ether: every
   other seat (`seats/1`…`seats/32`) must be empty, theirs, or held by a
-  player whose `online` is `false`. That check is spelled out 32 times,
-  in the rules for `games`, `missiles`, `mag` and `ships` (rules have no
-  loops or `numChildren()`), which is why the file is ~50 KB. Leftovers of
+  player whose `online` is `false`. That check is spelled out once per
+  seat, in the rules for `games`, `missiles`, `mag` and `ships` (rules have
+  no loops or `numChildren()`; the generator loops), which is why the JSON
+  is ~50 KB. Leftovers of
   an ether that's already gone may be deleted by anyone.
 
 Two Firebase rules gotchas, learned the hard way: a **type error fails the
@@ -496,6 +516,17 @@ What the rules *can't* stop (inherent to the design, fine for a hobby
 game): a cheater can refuse to report their own death (only they know where
 their ship is), declare game over with themselves as winner, or leave and
 rejoin as a fresh ship.
+
+**All the numbers are in `zw/src/config.js`**, and nowhere else: the
+magazine (`MAX_MISSILE`), the reload (`MISSILE_RELOAD_RATE`, ms per
+missile), missile timing, the reload slack, the player cap, the channels,
+name lengths and the admin login length. The game imports them (`game.js`
+re-exports them for the components), and **the rules are generated from
+them**: `zw/rules/database.rules.mjs` builds the rules as code, and `npm
+run build:zw-rules` writes `zw/database.rules.json` (never edit the JSON by
+hand). The tests read the numbers from the config too, so after changing
+one, `npm run test:zw-rules` (which regenerates the rules first) and
+`./deploy` (which runs the tests, then publishes) are all it takes.
 
 **Testing the rules:** `npm run test:zw-rules` starts the Firebase database
 emulator (via `npx firebase-tools@16.0.0`; needs Java), runs
@@ -524,7 +555,7 @@ Delete button each, and a big red "Wipe the etherverse!" that deletes
 everything in the database except `zigbeeWarsAdmin`. Players in a deleted
 ether see "Etherverse god nuked your ether!" (GameView treats an ether
 vanishing as a nuke, since only admins can delete one). A login lasts 6
-hours (`ADMIN_MS`, and `21600000` in the rules): the `zwAdmin` cookie
+hours (`ADMIN_MS`): the `zwAdmin` cookie
 (`Path=/zw/`) remembers until when, and the real check is the session in
 the database.
 
@@ -603,7 +634,8 @@ The order in the file is the order on the page.
 | `npm run dev:lg`, `npm run dev:train`, `npm run dev:billy`, `npm run dev:tommix`, `npm run dev:zw` | Dev server for a single app. |
 | `npm run build` | Build the landing page and every app into `dist/`. |
 | `npm run preview` | Serve the built `dist/` locally, the way the server does. |
-| `npm run test:zw-rules` | Test Zigbee Wars' database rules in the Firebase emulator (needs Java). |
+| `npm run build:zw-rules` | Regenerate `zw/database.rules.json` from `zw/rules/database.rules.mjs` and `zw/src/config.js`. |
+| `npm run test:zw-rules` | Regenerate the rules, then test them in the Firebase emulator (needs Java). |
 | `./deploy` | Build, test and publish Zigbee Wars' database rules to Firebase, then FTP-upload `dist/` to platycore.com. Needs the `DG_FTP_USERNAME` and `DG_FTP_PASSWORD` environment variables, Java, and a one-time `npx firebase-tools@16.0.0 login` (or `SKIP_ZW_RULES=1` to skip the rules). Stops before uploading if the tests or the publish fail. |
 
 `deploy` walks every folder in `dist/`, so new apps get uploaded without

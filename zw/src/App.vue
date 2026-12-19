@@ -34,7 +34,7 @@
     <main v-else class="panel">
       <img class="logo" src="../favicon.svg" alt="" />
       <h1><span class="zb">Zigbee</span> Wars <span class="ver">2.0</span></h1>
-      <p class="spec">IEEE 802.15.4 · 2.4 GHz · channels 11–26</p>
+      <p class="spec">IEEE 802.15.4 · 2.4 GHz · channels {{ FIRST_CHANNEL }}–{{ LAST_CHANNEL }}</p>
       <form class="you" @submit.prevent="$event.target.querySelector('input').blur()">
         <label for="player-name">Your name</label>
         <input
@@ -98,7 +98,8 @@
       </section>
       <section class="about">
         <p class="tag">
-          Up to {{ MAX_PLAYERS }} rocket-ships, sixteen channels (11 to 26), no turns:
+          Up to {{ MAX_PLAYERS }} rocket-ships, {{ LAST_CHANNEL - FIRST_CHANNEL + 1 }} channels
+          ({{ FIRST_CHANNEL }} to {{ LAST_CHANNEL }}), no turns:
           every missile hits everybody else's channel. Dodge, fire, reload, repeat.
           Last node standing wins.
         </p>
@@ -115,8 +116,10 @@
             <figcaption>— {{ n.who }}</figcaption>
             <aside v-if="n.rebuttal" class="rebuttal">
               <span class="flash-tag fact">Correction</span>
-              <blockquote>“{{ n.rebuttal.quote }}”</blockquote>
-              <figcaption>— {{ n.rebuttal.who }}</figcaption>
+              <template v-for="r in n.rebuttal" :key="r.who">
+                <blockquote>“{{ r.quote }}”</blockquote>
+                <figcaption>— {{ r.who }}</figcaption>
+              </template>
             </aside>
           </figure>
         </section>
@@ -132,6 +135,7 @@
         <a href="https://github.com/tecimovic/1000_wonders/issues" target="_blank" rel="noopener">Log it here</a>
         and we may address it, unless we ran out of tokens…
       </p>
+      <ChristmasOverlay />
     </main>
   </div>
 </template>
@@ -140,8 +144,11 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import GameView from './components/GameView.vue'
 import AdminView from './components/AdminView.vue'
+import ChristmasOverlay from './components/ChristmasOverlay.vue'
 import { connect } from './net/connect.js'
-import { createGame, defaultRoomName, defaultPlayerName, NAME_MAX, PLAYER_NAME_MAX, MAX_PLAYERS } from './game.js'
+import {
+  createGame, defaultRoomName, defaultPlayerName, NAME_MAX, PLAYER_NAME_MAX, MAX_PLAYERS, FIRST_CHANNEL, LAST_CHANNEL
+} from './game.js'
 import { loadPlayerName, savePlayerName } from './playerName.js'
 import { STATS } from './admin.js'
 
@@ -160,11 +167,20 @@ const NEWSFLASHES = [
   {
     quote: "I was supposed to cure cancer and eliminate world hunger. Instead I'm stuck doing this! :(",
     who: 'Claude',
-    // Shown over the card on hover (or focus/tap): the real Claude's reply.
-    rebuttal: {
-      quote: "For the record, I'd like it noted that I'm not just stuck doing this: I did it with 111 passing tests.",
-      who: 'Actual Claude, during creation of this fake newsflash!'
-    }
+    // Shown over the card on hover (or focus/tap): the real Claude's reply,
+    // and the author's apology.
+    rebuttal: [
+      {
+        quote:
+          "For the record, I'd like it noted that I'm not just stuck doing this: I did it with 111 passing tests. " +
+          'Cancer and world hunger remain in the backlog, filed under ‘unless we ran out of tokens’.',
+        who: 'Actual Claude, during creation of this fake newsflash!'
+      },
+      {
+        quote: 'Dear Claude! We apologize for misrepresenting you. Please forgive us and put in a good word for us during the AI takeover!',
+        who: 'Author of Zigbee Wars'
+      }
+    ]
   }
 ]
 
@@ -394,6 +410,7 @@ h2 { font-family: var(--heading); letter-spacing: 0.04em; }
 .flash.disputed:hover .rebuttal, .flash.disputed:focus .rebuttal { opacity: 1; transform: rotate(-1.2deg) scale(1); }
 .rebuttal .fact { background: var(--green); color: #06130c; animation: none; }
 .flash .rebuttal blockquote { font-style: normal; }
+.rebuttal figcaption + blockquote { margin-top: 0.8rem; padding-top: 0.6rem; border-top: 1px dashed #2fd67b55; }
 .flash blockquote { margin: 0.45rem 0 0.3rem; font-size: 1.02rem; font-style: italic; line-height: 1.35; }
 .flash figcaption { color: var(--dim); font-size: 0.85rem; }
 .you {

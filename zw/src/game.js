@@ -36,40 +36,29 @@
 // created: the creator can sit there alone, and others join whenever they
 // like. No turns: everybody moves and fires at any
 // time. A missile is fired on the shooter's own current channel and goes to
-// ALL other players. Each ship has a magazine of MAG_SIZE missiles that can be
-// fired as fast as you like and refills one every REFILL_MS.
+// ALL other players. Each ship has a magazine of MAX_MISSILE missiles that can
+// be fired as fast as you like and reloads one every MISSILE_RELOAD_RATE ms.
 //
 // Every target resolves each missile itself, because only it knows where its
 // own ship is (nobody can peek at other ships): it shows the missile for
-// WARNING_MS before it strikes, which is the chance to move out of the way. A
+// MISSILE_WARNING_MS before it strikes, which is the chance to move out of the way. A
 // hit player is out; the last one alive wins. Before the first kill, players
 // just come and go; after it, the last one alive also wins when everyone else
 // leaves or goes offline.
 
-// A missile flies unseen for HIDDEN_MS, then is visible on the target's
-// channel for WARNING_MS, then strikes.
-export const HIDDEN_MS = 1000
-export const WARNING_MS = 500
+// All the numbers (magazine, reload rate, missile timing, player cap, ...)
+// live in config.js, which the database rules are generated from too.
+// Re-exported here, so the components get everything game-related from one
+// module.
+import { MISSILE_HIDDEN_MS, MISSILE_WARNING_MS, MAX_PLAYERS, FIRST_CHANNEL, LAST_CHANNEL } from './config.js'
+export * from './config.js'
 
-export const MAG_SIZE = 5
-export const REFILL_MS = 1000
-
-// THE player cap of one ether: the next one to try to join gets CONGESTION.
-// Everything (UI, lobby, joining, the database rules) uses 32; if you change
-// it, change "32" in zw/database.rules.json too.
-export const MAX_PLAYERS = 32
 export const CONGESTION = 'Maximum ether congestion reached, no more nodes can join the network.'
 
-// If every other living player is offline this long, the last one online wins.
-export const ABANDON_MS = 10000
-
 // The shooter deletes its missile this long after firing.
-export const MISSILE_TTL_MS = HIDDEN_MS + WARNING_MS + 3000
+export const MISSILE_TTL_MS = MISSILE_HIDDEN_MS + MISSILE_WARNING_MS + 3000
 
-export const SLOTS = Array.from({ length: 16 }, (_, i) => i + 11) // 11..26
-
-export const NAME_MAX = 40 // ether names
-export const PLAYER_NAME_MAX = 24
+export const SLOTS = Array.from({ length: LAST_CHANNEL - FIRST_CHANNEL + 1 }, (_, i) => i + FIRST_CHANNEL)
 
 // Ether ids are database keys we made: letters, digits, '-' and '_'. Anything
 // else in ?ether= is refused, so a link can't point into other paths.

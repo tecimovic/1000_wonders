@@ -82,13 +82,13 @@
           <div class="mag" :class="{ empty: ammo === 0 }">
             <span class="maglabel">Magazine</span>
             <span
-              v-for="i in MAG_SIZE"
+              v-for="i in MAX_MISSILE"
               :key="i"
               class="round"
               :class="{ full: i <= ammo, filling: i === ammo + 1 }"
               :style="i === ammo + 1 ? { '--p': refillProgress } : null"
             ></span>
-            <span class="magcount">{{ ammo }}/{{ MAG_SIZE }}</span>
+            <span class="magcount">{{ ammo }}/{{ MAX_MISSILE }}</span>
           </div>
 
           <div class="controls">
@@ -99,8 +99,8 @@
           <p class="legend">
             Keys: <kbd>←</kbd> <kbd>→</kbd> move, <kbd>Space</kbd> fires.
             Your missile goes to every other player, on the channel you're on.
-            {{ MAG_SIZE }} missiles per magazine, fire them as fast as you like;
-            it refills one per second. An incoming missile shows up half a second before it strikes: move!
+            {{ MAX_MISSILE }} missiles per magazine, fire them as fast as you like;
+            it refills one every {{ MISSILE_RELOAD_RATE / 1000 }} s. An incoming missile shows up {{ MISSILE_WARNING_MS / 1000 }} s before it strikes: move!
           </p>
         </template>
       </section>
@@ -146,7 +146,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
-  SLOTS, HIDDEN_MS, WARNING_MS, MAG_SIZE, REFILL_MS, MAX_PLAYERS, ABANDON_MS,
+  SLOTS, MISSILE_HIDDEN_MS, MISSILE_WARNING_MS, MAX_MISSILE, MISSILE_RELOAD_RATE, MAX_PLAYERS, ABANDON_MS,
   playerList, flatten, firstBlood, lastOneOut, etherRemoval, isSlot, enterGame, leaveGame, ensureShip, moveShip, fire, die, claimVictory
 } from '../game.js'
 import { NUKED } from '../admin.js'
@@ -164,7 +164,7 @@ const game = ref(null)
 const missiles = ref({})
 const ship = ref(null)
 const incoming = ref({}) // key -> channel, for incoming missiles now visible
-const ammo = ref(MAG_SIZE)
+const ammo = ref(MAX_MISSILE)
 const refillProgress = ref(0) // 0..1, how far the next round is
 const note = ref('') // what happened to the last missile that came our way
 const error = ref('')
@@ -215,27 +215,27 @@ async function move(dir) {
   }
 }
 
-// The magazine, counted here: refills one round per REFILL_MS while not full.
+// The magazine, counted here: refills one round per MISSILE_RELOAD_RATE while not full.
 let refillFrom = null
 let raf = null
 function tick() {
   const t = performance.now()
-  while (ammo.value < MAG_SIZE && t - refillFrom >= REFILL_MS) {
+  while (ammo.value < MAX_MISSILE && t - refillFrom >= MISSILE_RELOAD_RATE) {
     ammo.value++
-    refillFrom += REFILL_MS
+    refillFrom += MISSILE_RELOAD_RATE
   }
-  if (ammo.value >= MAG_SIZE) {
+  if (ammo.value >= MAX_MISSILE) {
     refillFrom = null
     refillProgress.value = 0
     raf = null
     return
   }
-  refillProgress.value = (t - refillFrom) / REFILL_MS
+  refillProgress.value = (t - refillFrom) / MISSILE_RELOAD_RATE
   raf = requestAnimationFrame(tick)
 }
 function takeRound() {
   if (ammo.value <= 0) return false
-  if (ammo.value === MAG_SIZE) refillFrom = performance.now()
+  if (ammo.value === MAX_MISSILE) refillFrom = performance.now()
   ammo.value--
   if (!raf) raf = requestAnimationFrame(tick)
   return true
@@ -350,7 +350,7 @@ function onMissiles(ms) {
     // Only well-formed missiles from someone else in this ether count.
     if (!m || m.by === uid || !isSlot(m.slot) || !game.value?.players?.[m.by]) continue
     if (flights.length >= MAX_TRACKED) continue
-    flights.push({ key, by: m.by, slot: m.slot, appear: t + HIDDEN_MS, strike: t + HIDDEN_MS + WARNING_MS, shown: false })
+    flights.push({ key, by: m.by, slot: m.slot, appear: t + MISSILE_HIDDEN_MS, strike: t + MISSILE_HIDDEN_MS + MISSILE_WARNING_MS, shown: false })
   }
   if (flights.length && !loop) loop = setInterval(stepFlights, 30)
 }

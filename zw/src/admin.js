@@ -19,7 +19,7 @@
 
 import { etherRemoval } from './game.js'
 
-export const ADMIN_MS = 6 * 3600 * 1000 // a login lasts 6 hours (also in the rules)
+import { ADMIN_MS } from './config.js'
 export const NUKED = 'Etherverse god nuked your ether!'
 const COOKIE = 'zwAdmin'
 

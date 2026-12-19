@@ -4,6 +4,7 @@
 import { connectFirebase } from '../src/net/firebaseDb.js'
 import { adminRecord, adminLogin, isAdmin, nukeEther, wipeEtherverse, resetStats } from '../src/admin.js'
 import {
+  MAX_MISSILE, MISSILE_RELOAD_RATE,
   createGame, enterGame, leaveGame, firstBlood, etherRemoval, lastOneOut, ensureShip, fire, die, flatten, MAX_PLAYERS, CONGESTION
 } from '../src/game.js'
 
@@ -58,17 +59,18 @@ const state = flatten(await alice.get(`games/${g}`))
 check(state.status === 'playing' && state.count === 3, `the battle is on with 3 nodes (${state.status}, ${state.count})`)
 check((await alice.get(`lobby/${g}`))?.count === 3, 'the lobby says 3 nodes')
 await allowed('everyone places a ship', async () => { for (const u of [alice, bob, carol]) await ensureShip(u, g) })
-await allowed('Alice fires a burst of 5 (full magazine)', async () => {
-  for (let n = 4; n >= 0; n--) await fire(alice, g, 15, n)
+await allowed(`Alice fires a burst of ${MAX_MISSILE} (full magazine)`, async () => {
+  for (let n = MAX_MISSILE - 1; n >= 0; n--) await fire(alice, g, 15, n)
 })
 
 console.log('Magazine is enforced by the server')
-await denied('a 6th missile right away', () => fire(alice, g, 15, 0))
-await sleep(1100)
-await allowed('one more after a 1 s refill', () => fire(alice, g, 15, 0))
+await denied(`missile number ${MAX_MISSILE + 1} right away`, () => fire(alice, g, 15, 0))
+await sleep(MISSILE_RELOAD_RATE + 100)
+await allowed(`one more after one reload (${MISSILE_RELOAD_RATE} ms)`, () => fire(alice, g, 15, 0))
+await denied(`claiming a magazine of ${MAX_MISSILE + 1}`, () => fire(carol, g, 15, MAX_MISSILE))
 await denied('Bob claims a full magazine on every shot', async () => {
-  await fire(bob, g, 12, 4)
-  await fire(bob, g, 12, 4)
+  await fire(bob, g, 12, MAX_MISSILE - 1)
+  await fire(bob, g, 12, MAX_MISSILE - 1)
 })
 
 console.log('Forged missiles')
@@ -77,9 +79,9 @@ const key = () => alice.newKey('x')
 // bookkeeping (so it's refused for the forgery, not for the bookkeeping).
 const shot = (u, m, k = key()) => u.update({
   [`missiles/${g}/${k}`]: m,
-  [`mag/${g}/${u.uid}`]: { n: 4, t: u.TIMESTAMP, k }
+  [`mag/${g}/${u.uid}`]: { n: 0, t: u.TIMESTAMP, k }
 })
-await sleep(5100) // refill everyone
+await sleep(MAX_MISSILE * MISSILE_RELOAD_RATE + 100) // refill everyone
 await denied('Bob fires a missile in Alice\'s name', () => shot(bob, { by: 'alice', slot: 14, at: bob.TIMESTAMP }))
 await denied('channel 99', () => shot(bob, { by: 'bob', slot: 99, at: bob.TIMESTAMP }))
 await denied('channel "<img onerror>"', () => shot(bob, { by: 'bob', slot: '<img src=x onerror=alert(1)>', at: bob.TIMESTAMP }))
@@ -90,11 +92,11 @@ await denied('a missile without the magazine bookkeeping', () =>
 await denied('an outsider fires into the ether', () => shot(mallory, { by: 'mallory', slot: 14, at: mallory.TIMESTAMP }))
 await denied('a flood of 1,000 missiles in one write', () => {
   const keys = Array.from({ length: 1000 }, key)
-  const u = { [`mag/${g}/bob`]: { n: 4, t: bob.TIMESTAMP, k: keys[0] } }
+  const u = { [`mag/${g}/bob`]: { n: 0, t: bob.TIMESTAMP, k: keys[0] } }
   keys.forEach((k, i) => (u[`missiles/${g}/${k}`] = { by: 'bob', slot: 11 + (i % 16), at: bob.TIMESTAMP }))
   return bob.update(u)
 })
-await allowed('Bob fires one honest missile', () => fire(bob, g, 14, 4))
+await allowed('Bob fires one honest missile', () => fire(bob, g, 14, MAX_MISSILE - 1))
 const someKey = Object.entries(await bob.get(`missiles/${g}`) || {}).find(([, m]) => m.by === 'alice')?.[0]
 await denied('Bob deletes Alice\'s missile', () => bob.update({ [`missiles/${g}/${someKey}`]: null }))
 
@@ -136,7 +138,7 @@ await allowed('Carol is hit and records her own death', () => die(carol, g, 'bob
 await denied('Carol comes back to life', () => carol.update({ [`games/${g}/players/carol/alive`]: true }))
 await denied('Carol records a second death', () =>
   carol.update({ [`games/${g}/kills/${key()}`]: { by: 'bob', byName: 'Bobby', victim: 'carol', victimName: 'Carol', slot: 14, at: carol.TIMESTAMP } }))
-await denied('dead Carol fires', () => fire(carol, g, 14, 4))
+await denied('dead Carol fires', () => fire(carol, g, 14, MAX_MISSILE - 1))
 await allowed('Alice is hit: Bob is the last node standing', () => die(alice, g, 'bob', 'Bobby', 'Alice', 15))
 const end = flatten(await bob.get(`games/${g}`))
 check(end.status === 'over' && end.winner === 'bob', `the ether is over, Bob won (${end.status}, ${end.winner})`)
@@ -177,7 +179,7 @@ try {
 console.log('Solo ethers')
 const s1 = await createGame(alice, 'public', 'Solo', 'Alice')
 check(flatten(await alice.get(`games/${s1}`)).status === 'playing', 'a new ether is on right away')
-await allowed('Alice fires, all alone', () => fire(alice, s1, 15, 4))
+await allowed('Alice fires, all alone', () => fire(alice, s1, 15, MAX_MISSILE - 1))
 await enterGame(bob, s1, 'Bob')
 await leaveGame(bob, s1)
 const solo = flatten(await alice.get(`games/${s1}`))
@@ -235,7 +237,7 @@ const before = { ethers: await stat('ethers'), kills: await stat('kills'), missi
 const st = await createGame(jack, 'public', 'Stats', 'Jack')
 await enterGame(kate, st, 'Kate')
 check((await stat('ethers')) === before.ethers + 1, 'creating an ether counts one')
-await Promise.all([fire(jack, st, 12, 4), fire(kate, st, 13, 4)])
+await Promise.all([fire(jack, st, 12, MAX_MISSILE - 1), fire(kate, st, 13, MAX_MISSILE - 1)])
 check((await stat('missiles')) === before.missiles + 2, 'two missiles fired at the same moment count two')
 const someMissile = Object.keys((await owner(`missiles/${st}`)) || {})[0]
 const fake = (u, name, val) => u.update({ [`zigbeeWarsAdmin/stats/${name}`]: val })
@@ -245,7 +247,7 @@ await denied('bumping it by 1,000', async () => {
   const k = kate.newKey('x')
   await kate.update({
     [`missiles/${st}/${k}`]: { by: 'kate', slot: 13, at: kate.TIMESTAMP },
-    [`mag/${st}/kate`]: { n: 3, t: kate.TIMESTAMP, k },
+    [`mag/${st}/kate`]: { n: 0, t: kate.TIMESTAMP, k },
     ['zigbeeWarsAdmin/stats/missiles']: { n: (await stat('missiles')) + 1000, g: st, k }
   })
 })

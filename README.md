@@ -51,8 +51,8 @@ Vue 3 apps:
   along the channels 11 to 26: move left and right, and fire a missile on
   the channel you're on, and it heads for *every* other player on that
   channel. No turns: everyone moves and shoots at the same time. Your
-  magazine holds 5 missiles: fire them as fast as you like, then wait while
-  it refills, one per second. An incoming missile shows up half a second
+  magazine holds 8 missiles: fire them as fast as you like, then wait while
+  it refills, one every half second. An incoming missile shows up half a second
   before it strikes, so if it's on your channel, move! Last node standing
   wins. Past 32 players, the ether is congested. Runs on Firebase. An
   etherverse god (behind a password) can delete ethers, or wipe them all.
