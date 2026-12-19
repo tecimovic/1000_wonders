@@ -60,6 +60,7 @@ export function connectLocal() {
     uid,
     // Placeholder for "the server's clock", filled in by localWorker.js.
     TIMESTAMP: { '.sv': 'timestamp' },
+    INCREMENT: { '.sv': { increment: 1 } },
     async get(path) {
       return (await call({ op: 'get', path })).value
     },

@@ -227,6 +227,25 @@
             ".validate": false
           }
         }
+      },
+      "stats": {
+        ".read": "auth != null",
+        "$name": {
+          ".write": "auth != null",
+          ".validate": "($name === 'ethers' || $name === 'kills' || $name === 'missiles') && newData.child('n').isNumber() && ((root.child('zigbeeWarsAdmin').child('sessions').child(auth.uid).child('at').isNumber() && root.child('zigbeeWarsAdmin').child('sessions').child(auth.uid).child('at').val() > now - 21600000) && newData.child('n').val() === 0 || ((data.child('n').isNumber() && newData.child('n').val() === data.child('n').val() + 1) || (!data.child('n').exists() && newData.child('n').val() === 1)) && (newData.child('g').isString() && (($name === 'ethers' && !root.child('games').child(newData.child('g').val()).child('meta').exists() && newData.parent().parent().parent().child('games').child(newData.child('g').val()).child('meta').child('host').val() === auth.uid) || (newData.child('k').isString() && (($name === 'missiles' && newData.parent().parent().parent().child('missiles').child(newData.child('g').val()).child(newData.child('k').val()).child('by').val() === auth.uid && newData.parent().parent().parent().child('missiles').child(newData.child('g').val()).child(newData.child('k').val()).child('at').val() === now) || ($name === 'kills' && newData.parent().parent().parent().child('games').child(newData.child('g').val()).child('kills').child(newData.child('k').val()).child('victim').val() === auth.uid && newData.parent().parent().parent().child('games').child(newData.child('g').val()).child('kills').child(newData.child('k').val()).child('at').val() === now))))))",
+          "n": {
+            ".validate": "newData.isNumber()"
+          },
+          "g": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "k": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
       }
     }
   }

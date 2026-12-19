@@ -2,7 +2,7 @@
 // against the Firebase Realtime Database emulator. Run: npm run test:zw-rules
 // (it starts the emulator, runs this, and stops it; needs Java).
 import { connectFirebase } from '../src/net/firebaseDb.js'
-import { adminRecord, adminLogin, isAdmin, nukeEther, wipeEtherverse } from '../src/admin.js'
+import { adminRecord, adminLogin, isAdmin, nukeEther, wipeEtherverse, resetStats } from '../src/admin.js'
 import {
   createGame, enterGame, leaveGame, firstBlood, etherRemoval, lastOneOut, ensureShip, fire, die, flatten, MAX_PLAYERS, CONGESTION
 } from '../src/game.js'
@@ -228,8 +228,38 @@ const a3 = await createGame(gina, 'public', 'Auto 3', 'Gina')
 await denied('an empty lobby entry for an auto-delete ether', () =>
   gina.update({ [`lobby/${a3}`]: { name: 'x', hostName: 'x', host: 'gina', createdAt: 1, count: 0, status: 'playing' } }))
 
+console.log('Etherverse statistics')
+const stat = async (name) => (await owner(`zigbeeWarsAdmin/stats/${name}/n`)) ?? 0
+const [jack, kate] = await Promise.all(['jack', 'kate'].map(as))
+const before = { ethers: await stat('ethers'), kills: await stat('kills'), missiles: await stat('missiles') }
+const st = await createGame(jack, 'public', 'Stats', 'Jack')
+await enterGame(kate, st, 'Kate')
+check((await stat('ethers')) === before.ethers + 1, 'creating an ether counts one')
+await Promise.all([fire(jack, st, 12, 4), fire(kate, st, 13, 4)])
+check((await stat('missiles')) === before.missiles + 2, 'two missiles fired at the same moment count two')
+const someMissile = Object.keys((await owner(`missiles/${st}`)) || {})[0]
+const fake = (u, name, val) => u.update({ [`zigbeeWarsAdmin/stats/${name}`]: val })
+await denied('bumping the missile counter without a missile', () => fake(kate, 'missiles', { n: kate.INCREMENT, g: st, k: 'nope' }))
+await denied('bumping it by citing an old missile', () => fake(kate, 'missiles', { n: kate.INCREMENT, g: st, k: someMissile }))
+await denied('bumping it by 1,000', async () => {
+  const k = kate.newKey('x')
+  await kate.update({
+    [`missiles/${st}/${k}`]: { by: 'kate', slot: 13, at: kate.TIMESTAMP },
+    [`mag/${st}/kate`]: { n: 3, t: kate.TIMESTAMP, k },
+    ['zigbeeWarsAdmin/stats/missiles']: { n: (await stat('missiles')) + 1000, g: st, k }
+  })
+})
+await denied('bumping the ether counter by citing an existing ether', () => fake(kate, 'ethers', { n: kate.INCREMENT, g: st }))
+await denied('bumping the kill counter without a kill', () => fake(kate, 'kills', { n: kate.INCREMENT, g: st, k: 'nope' }))
+await denied('a made-up statistic', () => fake(kate, 'highscore', { n: kate.INCREMENT, g: st }))
+await denied('junk next to the counter', () => fake(kate, 'missiles', { n: kate.INCREMENT, g: st, k: someMissile, spam: 'x' }))
+await denied('a non-admin resets the counters', () => resetStats(kate))
+await allowed('Kate is blown up', () => die(kate, st, 'jack', 'Jack', 'Kate', 13))
+check((await stat('kills')) === before.kills + 1, 'a kill counts one')
+check(typeof (await kate.get('zigbeeWarsAdmin/stats')) === 'object', 'everyone can read the statistics')
+
 console.log('Etherverse administration')
-await owner('zigbeeWarsAdmin', 'PUT', await adminRecord('test-password', 1000))
+await owner('zigbeeWarsAdmin', 'PATCH', await adminRecord('test-password', 1000)) // merge: keep the statistics
 globalThis.document = { cookie: '' } // admin.js keeps a cookie; Node has none
 globalThis.location = { protocol: 'http:' }
 const dave = await as('dave')
@@ -266,6 +296,10 @@ await bob.close() // Bob's tab closes after his ether was nuked
 await sleep(500)
 check((await owner(`games/${e1}`)) === null, 'Bob\'s goodbye ("offline") doesn\'t leave a ghost of the nuked ether')
 await allowed('the admin wipes the etherverse', () => wipeEtherverse(dave))
+check((await owner('zigbeeWarsAdmin/stats/missiles/n')) > 0, 'the statistics survive the wipe')
+await allowed('the admin resets the counters', () => resetStats(dave))
+check((await owner('zigbeeWarsAdmin/stats/missiles/n')) === 0 && (await owner('zigbeeWarsAdmin/stats/ethers/n')) === 0, 'the counters are back to zero')
+await denied('the admin sets a counter to 1,000,000', () => dave.update({ ['zigbeeWarsAdmin/stats/kills']: { n: 1000000 } }))
 const left2 = Object.keys((await owner('')) || {})
 check(left2.length === 1 && left2[0] === 'zigbeeWarsAdmin', `only zigbeeWarsAdmin is left (${left2.join(', ')})`)
 await owner('zigbeeWarsAdmin/sessions/dave/at', 'PUT', Date.now() - 6 * 3600 * 1000 - 1000)

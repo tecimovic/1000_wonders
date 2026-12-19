@@ -89,7 +89,19 @@ export function nukeEther(db, id) {
   return db.update(etherRemoval(id))
 }
 
-// Deletes everything but zigbeeWarsAdmin.
+// Sets the etherverse statistics back to zero.
+export function resetStats(db) {
+  return db.update(Object.fromEntries(STATS.map((s) => [`zigbeeWarsAdmin/stats/${s.key}`, { n: 0 }])))
+}
+
+// The statistics, in display order.
+export const STATS = [
+  { key: 'ethers', label: 'ethers created' },
+  { key: 'kills', label: 'nodes blown up' },
+  { key: 'missiles', label: 'missiles fired' }
+]
+
+// Deletes everything but zigbeeWarsAdmin (so the statistics survive).
 export function wipeEtherverse(db) {
   return db.update({ games: null, missiles: null, mag: null, lobby: null, ships: null, online: null })
 }

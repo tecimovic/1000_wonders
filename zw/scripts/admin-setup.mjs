@@ -1,14 +1,16 @@
 #!/usr/bin/env node
-// Prints the zigbeeWarsAdmin record for the database, for a new admin password
-// (see zw/src/admin.js for how it works). The password is read from stdin
-// (prompted when interactive), never from arguments, so it doesn't land in
-// shell history.
+// Prints the admin password part of zigbeeWarsAdmin ({ public, key }), for a
+// new admin password (see zw/src/admin.js for how it works). The password is
+// read from stdin (prompted when interactive), never from arguments, so it
+// doesn't land in shell history.
 //
-//   node zw/scripts/admin-setup.mjs > zigbee-wars-admin.json
+//   node zw/scripts/admin-setup.mjs > admin.json
+//   npx -y firebase-tools@16.0.0 database:update /zigbeeWarsAdmin admin.json --project zigbee-wars
+//   rm admin.json
 //
-// Then import the file in the Firebase console (Realtime Database → Data →
-// ⋮ → Import JSON). Importing at the root REPLACES THE WHOLE DATABASE, which
-// is a wipe of the etherverse. Then delete the file.
+// database:update MERGES: it replaces public and key, and keeps the
+// statistics and login sessions next to them. (Don't use the console's
+// Import JSON for this: it replaces everything at the chosen location.)
 //
 // Don't commit the output: its "key" logs you in as admin without the
 // password. (It's a PBKDF2 hash, so the password itself can't be read back.)
@@ -32,4 +34,4 @@ if (!password) {
 }
 const rec = await adminRecord(password)
 if ((await proofFor(password, rec.public.salt, rec.public.iterations)) !== rec.key) process.exit(1)
-console.log(JSON.stringify({ zigbeeWarsAdmin: rec }, null, 2))
+console.log(JSON.stringify(rec, null, 2))

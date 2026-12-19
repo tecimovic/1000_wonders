@@ -380,10 +380,16 @@ the track list and kept in the URL hash (`#kernel-wizard`).
 Its full name is **"Zigbee Wars 2.0"**: it's a rerun of a game that ran,
 long ago, on an embedded platform. Show the "2.0" wherever the name appears
 (page title, menu heading, landing-page card, icon).
-Under the menu heading are three "Newsflash" quotes from fans of 1.0
-(`NEWSFLASHES` in `zw/src/App.vue`). They're the owner's words: keep them
-verbatim ("straffing" included). At the bottom of the menu, a short blurb
-invites players to log issues and feature ideas at
+The menu, top to bottom: the title, "Your name", **"Public ethers you can
+join"** (the lobby: the most important part, so it comes first), "Start a
+new ether" (lifetime, public with a name, private), a one-paragraph summary
+of the rules, four "Newsflash" quotes in a 2×2 grid (`NEWSFLASHES` in
+`zw/src/App.vue`: three fans of 1.0 and one weary "Claude", whose card
+shows a green "Correction" overlay on hover, focus or tap: `rebuttal`, signed
+"Actual Claude, during creation of this fake newsflash!". It says "111
+passing tests", the count at the time: it's a quote, so leave it. All
+the owner's words: keep them verbatim, "straffing" and ":(" included), the live
+statistics, and the issue blurb. That blurb invites players to log issues and feature ideas at
 https://github.com/tecimovic/1000_wonders/issues ("unless we ran out of
 tokens…").
 
@@ -529,12 +535,28 @@ The browser computes the same hash from the typed password and writes it to
 `zigbeeWarsAdmin/sessions/<uid>`, which the rules accept only if it equals
 `key`; admin rights in the rules = a session younger than 6 hours (details
 at the top of `zw/src/admin.js`). The rules tests cover all of this,
-including expiry. **To set or change the password:** `node
-zw/scripts/admin-setup.mjs > file.json` (it asks for the password), import
-the file in the Firebase console (Realtime Database → Data → ⋮ → Import
-JSON; at the root this replaces the whole database), then delete the file.
-Never commit it: its `key` works as an admin login. The password is not in
-the repo; ask the owner.
+including expiry. **To change the password:** run `node
+zw/scripts/admin-setup.mjs > admin.json` (it asks for the password), then
+`npx -y firebase-tools@16.0.0 database:update /zigbeeWarsAdmin admin.json
+--project zigbee-wars`, which merges (the statistics and sessions stay;
+not tested against the emulator, since the CLI's database commands need a
+real project), then delete the file. Never commit it: its `key` works as an
+admin login. The password is not in the repo; ask the owner.
+
+**Etherverse statistics.** Three counters that only grow, in
+`zigbeeWarsAdmin/stats/<ethers|kills|missiles>` = `{ n, g, k }`: ethers
+created, nodes blown up, missiles fired. The menu shows them live under the
+newsflashes, and the admin page shows them with a "Reset the counters"
+button (to zero; the only way down). They live in `zigbeeWarsAdmin`, so
+they survive a wipe. Each counter goes up by exactly 1 (`db.INCREMENT`, a
+server-side increment, so simultaneous events all count) **in the same
+write as the event it counts** (`bump` in `game.js`), and `g`/`k` point at
+that event: the rules check that it's real, yours, and being written right
+now (a missile or kill stamped with the server's `now`, or an ether that
+didn't exist before). So a cheater can't inflate the numbers faster than
+they can really fire missiles. A failed counter check fails the whole
+write, event included: the counters' rules have to stay right, and the
+tests cover them.
 
 In dev, `window.__swDb` is the database connection (for scripted tests:
 e.g. filling a game with fake players).

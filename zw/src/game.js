@@ -26,6 +26,11 @@
 //   lobby/<id>          { name, hostName, host, createdAt, count, status, keep }
 //   ships/<id>/<uid>    slot number             only its owner can read it
 //   online/<uid>        { name }                 who is on the site now ("Player N")
+//   zigbeeWarsAdmin/stats/<ethers|kills|missiles>  { n, g, k }   etherverse statistics:
+//                       n goes up by exactly 1, in the same write as the event it
+//                       counts, and g (ether) / k (missile or kill key) point at that
+//                       event: the rules check it's real and being written right now.
+//                       Only an admin may reset n to 0. Survives a wipe.
 //
 // From 1 to MAX_PLAYERS players. The battle is on from the moment the ether is
 // created: the creator can sit there alone, and others join whenever they
@@ -102,6 +107,9 @@ export function flatten(raw) {
   }
 }
 
+// The statistics counter bump that goes with an event (see the layout above).
+const bump = (db, name, proof) => ({ [`zigbeeWarsAdmin/stats/${name}`]: { n: db.INCREMENT, ...proof } })
+
 // Has anyone been blown up yet? Until then, leaving doesn't decide anything.
 export const firstBlood = (g) => Object.keys(g?.kills || {}).length > 0
 
@@ -142,7 +150,8 @@ export async function createGame(db, visibility, name, playerName, keep = false)
     [`games/${id}/state`]: { status: 'playing' },
     [`games/${id}/players/${db.uid}`]: { name: playerName, joinedAt: now, alive: true, online: true, seat: 1 },
     [`games/${id}/seats/1`]: db.uid,
-    ...lobbyUpdate(id, { ...meta, status: 'playing' }, 1)
+    ...lobbyUpdate(id, { ...meta, status: 'playing' }, 1),
+    ...bump(db, 'ethers', { g: id })
   })
   return id
 }
@@ -251,7 +260,8 @@ export async function fire(db, id, slot, left) {
   const path = `missiles/${id}/${key}`
   await db.update({
     [path]: { by: db.uid, slot, at: db.TIMESTAMP },
-    [`mag/${id}/${db.uid}`]: { n: left, t: db.TIMESTAMP, k: key }
+    [`mag/${id}/${db.uid}`]: { n: left, t: db.TIMESTAMP, k: key },
+    ...bump(db, 'missiles', { g: id, k: key })
   })
   setTimeout(() => {
     try {
@@ -264,9 +274,11 @@ export async function fire(db, id, slot, left) {
 
 // Called by a player whose ship was hit by `killer`'s missile on `slot`.
 export async function die(db, id, killer, killerName, myName, slot) {
+  const k = db.newKey(`games/${id}/kills`)
   await db.update({
+    ...bump(db, 'kills', { g: id, k }),
     [`games/${id}/players/${db.uid}/alive`]: false,
-    [`games/${id}/kills/${db.newKey(`games/${id}/kills`)}`]: {
+    [`games/${id}/kills/${k}`]: {
       by: killer,
       byName: killerName,
       victim: db.uid,

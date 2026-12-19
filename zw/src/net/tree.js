@@ -12,18 +12,20 @@ export function getAt(tree, path) {
   return node ?? null
 }
 
-// Firebase's server-timestamp placeholder, { '.sv': 'timestamp' }, becomes
-// the current time (the local fake's "server" is the SharedWorker).
-function stamp(v, now) {
+// Firebase's server-value placeholders: { '.sv': 'timestamp' } becomes the
+// current time (the local fake's "server" is the SharedWorker), and
+// { '.sv': { increment: n } } the old value plus n.
+function stamp(v, now, old) {
   if (v && typeof v === 'object') {
     if (v['.sv'] === 'timestamp') return now
-    for (const k of Object.keys(v)) v[k] = stamp(v[k], now)
+    if (typeof v['.sv']?.increment === 'number') return (typeof old === 'number' ? old : 0) + v['.sv'].increment
+    for (const k of Object.keys(v)) v[k] = stamp(v[k], now, old && typeof old === 'object' ? old[k] : undefined)
   }
   return v
 }
 
 export function setAt(tree, path, value) {
-  value = stamp(clone(value), Date.now())
+  value = stamp(clone(value), Date.now(), getAt(tree, path))
   const keys = split(path)
   let node = tree
   if (keys.some((k) => k === '__proto__' || k === 'constructor' || k === 'prototype')) return

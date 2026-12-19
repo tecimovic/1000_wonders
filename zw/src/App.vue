@@ -35,14 +35,6 @@
       <img class="logo" src="../favicon.svg" alt="" />
       <h1><span class="zb">Zigbee</span> Wars <span class="ver">2.0</span></h1>
       <p class="spec">IEEE 802.15.4 · 2.4 GHz · channels 11–26</p>
-
-      <section class="news" aria-label="Newsflashes">
-        <figure v-for="n in NEWSFLASHES" :key="n.quote" class="flash">
-          <span class="flash-tag">Newsflash</span>
-          <blockquote>“{{ n.quote }}”</blockquote>
-          <figcaption>— {{ n.who }}</figcaption>
-        </figure>
-      </section>
       <form class="you" @submit.prevent="$event.target.querySelector('input').blur()">
         <label for="player-name">Your name</label>
         <input
@@ -54,46 +46,9 @@
           @change="saveName"
         />
       </form>
-      <p class="tag">
-        Up to {{ MAX_PLAYERS }} rocket-ships, sixteen channels (11 to 26), no turns:
-        every missile hits everybody else's channel. Dodge, fire, reload, repeat.
-        Last node standing wins.
-      </p>
-
-      <div class="lifetime" role="radiogroup" aria-label="When the ether ends">
-        <label :class="{ on: !keep }">
-          <input v-model="keep" type="radio" :value="false" />
-          Auto-delete when last player leaves
-        </label>
-        <label :class="{ on: keep }">
-          <input v-model="keep" type="radio" :value="true" />
-          Keep it around forever
-        </label>
-      </div>
-      <div class="actions">
-        <form class="public" @submit.prevent="newGame('public')">
-          <input
-            v-model="roomName"
-            :maxlength="NAME_MAX"
-            :placeholder="`Name it (or it's ${defaultName})`"
-            aria-label="Name of your public ether"
-          />
-          <button :disabled="busy">New public ether</button>
-        </form>
-        <button :disabled="busy" @click="newGame('private')">New private ether</button>
-      </div>
-      <p class="hint">
-        Every ether is its own little universe: its missiles never leak into other ethers.
-        A public ether is listed in the lobby below, under the name you give it, and anyone
-        can join it, even mid-battle. A private ether gives you a link to send to your friends.
-        Either kind vanishes when its last player leaves, unless you keep it around forever
-        (then only the etherverse administration can delete it).
-      </p>
-      <p v-if="menuError" class="error">{{ menuError }}</p>
-
       <section class="lobby">
         <h2>Public ethers you can join</h2>
-        <p v-if="!lobby.length" class="empty">Nobody is out there. Start a public ether and be the one.</p>
+        <p v-if="!lobby.length" class="empty">Nobody is out there. Start a public ether below and be the one.</p>
         <ul v-else>
           <li v-for="g in lobby" :key="g.id">
             <span class="room">
@@ -107,6 +62,70 @@
             <button @click="openGame(g.id)">Join</button>
           </li>
         </ul>
+      </section>
+      <section class="create">
+        <h2>Start a new ether</h2>
+        <div class="lifetime" role="radiogroup" aria-label="When the ether ends">
+          <label :class="{ on: !keep }">
+            <input v-model="keep" type="radio" :value="false" />
+            Auto-delete when last player leaves
+          </label>
+          <label :class="{ on: keep }">
+            <input v-model="keep" type="radio" :value="true" />
+            Keep it around forever
+          </label>
+        </div>
+        <div class="actions">
+          <form class="public" @submit.prevent="newGame('public')">
+            <input
+              v-model="roomName"
+              :maxlength="NAME_MAX"
+              :placeholder="`Name it (or it's ${defaultName})`"
+              aria-label="Name of your public ether"
+            />
+            <button :disabled="busy">New public ether</button>
+          </form>
+          <button :disabled="busy" @click="newGame('private')">New private ether</button>
+        </div>
+        <p class="hint">
+          Every ether is its own little universe: its missiles never leak into other ethers.
+          A public ether is listed in the lobby above, under the name you give it, and anyone
+          can join it, even mid-battle. A private ether gives you a link to send to your friends.
+          Either kind vanishes when its last player leaves, unless you keep it around forever
+          (then only the etherverse administration can delete it).
+        </p>
+        <p v-if="menuError" class="error">{{ menuError }}</p>
+      </section>
+      <section class="about">
+        <p class="tag">
+          Up to {{ MAX_PLAYERS }} rocket-ships, sixteen channels (11 to 26), no turns:
+          every missile hits everybody else's channel. Dodge, fire, reload, repeat.
+          Last node standing wins.
+        </p>
+        <section class="news" aria-label="Newsflashes">
+          <figure
+            v-for="n in NEWSFLASHES"
+            :key="n.quote"
+            class="flash"
+            :class="{ disputed: n.rebuttal }"
+            :tabindex="n.rebuttal ? 0 : undefined"
+          >
+            <span class="flash-tag">Newsflash</span>
+            <blockquote>“{{ n.quote }}”</blockquote>
+            <figcaption>— {{ n.who }}</figcaption>
+            <aside v-if="n.rebuttal" class="rebuttal">
+              <span class="flash-tag fact">Correction</span>
+              <blockquote>“{{ n.rebuttal.quote }}”</blockquote>
+              <figcaption>— {{ n.rebuttal.who }}</figcaption>
+            </aside>
+          </figure>
+        </section>
+        <section class="stats" aria-label="Etherverse statistics">
+          <div v-for="s in STATS" :key="s.key" class="stat">
+            <strong>{{ fmt(stats?.[s.key]?.n) }}</strong>
+            <span>{{ s.label }}</span>
+          </div>
+        </section>
       </section>
       <p class="issues">
         Do you think you found an issue? Do you have a suggestion for a feature?
@@ -124,6 +143,7 @@ import AdminView from './components/AdminView.vue'
 import { connect } from './net/connect.js'
 import { createGame, defaultRoomName, defaultPlayerName, NAME_MAX, PLAYER_NAME_MAX, MAX_PLAYERS } from './game.js'
 import { loadPlayerName, savePlayerName } from './playerName.js'
+import { STATS } from './admin.js'
 
 // The app's own path (e.g. '/zw/'), from where the page was opened. Not
 // import.meta.env.BASE_URL: under the shared `npm run dev` server that is '/'.
@@ -136,6 +156,15 @@ const NEWSFLASHES = [
   {
     quote: 'You people still playing games instead of fixing network bugs?!?',
     who: 'frustrated long-time Zigbee customer'
+  },
+  {
+    quote: "I was supposed to cure cancer and eliminate world hunger. Instead I'm stuck doing this! :(",
+    who: 'Claude',
+    // Shown over the card on hover (or focus/tap): the real Claude's reply.
+    rebuttal: {
+      quote: "For the record, I'd like it noted that I'm not just stuck doing this: I did it with 111 passing tests.",
+      who: 'Actual Claude, during creation of this fake newsflash!'
+    }
   }
 ]
 
@@ -147,6 +176,8 @@ const gameId = ref(readGameId())
 const adminOpen = ref(readAdmin())
 const lobbyRaw = ref(null)
 const roomName = ref('')
+const stats = ref(null) // etherverse statistics (zigbeeWarsAdmin/stats)
+const fmt = (n) => (typeof n === 'number' ? n.toLocaleString('en-US') : '0')
 const keep = ref(false) // "Keep it around forever" instead of auto-delete
 const defaultName = computed(() => defaultRoomName(lobbyRaw.value))
 const now = ref(Date.now())
@@ -221,6 +252,7 @@ const onPop = () => {
   adminOpen.value = readAdmin()
 }
 let stopLobby = null
+let stopStats = null
 let clock = null
 
 onMounted(async () => {
@@ -235,6 +267,7 @@ onMounted(async () => {
     if (import.meta.env.DEV) window.__swDb = conn // for scripted tests in dev only
     announce()
     stopLobby = db.value.watch('lobby', (v) => (lobbyRaw.value = v))
+    stopStats = db.value.watch('zigbeeWarsAdmin/stats', (v) => (stats.value = v))
   } catch (e) {
     connectError.value = e.message
   }
@@ -243,6 +276,7 @@ onUnmounted(() => {
   window.removeEventListener('popstate', onPop)
   clearInterval(clock)
   stopLobby?.()
+  stopStats?.()
   stopOnline?.()
 })
 </script>
@@ -324,7 +358,7 @@ h2 { font-family: var(--heading); letter-spacing: 0.04em; }
   text-transform: uppercase; color: var(--red); margin: 0.6rem 0 0;
 }
 .news {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.7rem;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 0.7rem;
   max-width: 52rem; margin: 1.4rem auto 0.4rem; text-align: left;
 }
 .flash {
@@ -334,6 +368,7 @@ h2 { font-family: var(--heading); letter-spacing: 0.04em; }
 }
 .flash:nth-child(2) { transform: rotate(0.5deg); }
 .flash:nth-child(3) { transform: rotate(-0.3deg); }
+.flash:nth-child(4) { transform: rotate(0.7deg); }
 .flash-tag {
   display: inline-block; padding: 0.05rem 0.45rem; border-radius: 3px;
   font: 700 0.7rem var(--heading); letter-spacing: 0.18em; text-transform: uppercase;
@@ -341,8 +376,24 @@ h2 { font-family: var(--heading); letter-spacing: 0.04em; }
 }
 .flash:nth-child(2) .flash-tag { animation-delay: 0.5s; }
 .flash:nth-child(3) .flash-tag { animation-delay: 1s; }
+.flash:nth-child(4) .flash-tag { animation-delay: 1.5s; }
 @keyframes blink-tag { to { background: var(--red-deep); } }
 @media (prefers-reduced-motion: reduce) { .flash-tag { animation: none; } }
+.flash.disputed { cursor: help; }
+.flash.disputed:hover, .flash.disputed:focus-within { z-index: 2; }
+.flash.disputed:focus { outline: none; }
+/* The real Claude's reply, over the fake newsflash on hover, focus or tap. */
+.rebuttal {
+  position: absolute; top: -1px; left: -3px; right: -1px; min-height: calc(100% + 2px); box-sizing: border-box;
+  margin: 0; padding: 0.7rem 0.9rem 0.6rem;
+  background: #10241a; border: 1px solid var(--green); border-left: 3px solid var(--green); border-radius: 8px;
+  box-shadow: 0 8px 28px #000a;
+  opacity: 0; transform: rotate(-1.2deg) scale(0.96); pointer-events: none;
+  transition: opacity 0.2s, transform 0.2s;
+}
+.flash.disputed:hover .rebuttal, .flash.disputed:focus .rebuttal { opacity: 1; transform: rotate(-1.2deg) scale(1); }
+.rebuttal .fact { background: var(--green); color: #06130c; animation: none; }
+.flash .rebuttal blockquote { font-style: normal; }
 .flash blockquote { margin: 0.45rem 0 0.3rem; font-size: 1.02rem; font-style: italic; line-height: 1.35; }
 .flash figcaption { color: var(--dim); font-size: 0.85rem; }
 .you {
@@ -357,7 +408,7 @@ h2 { font-family: var(--heading); letter-spacing: 0.04em; }
   background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
 }
 .you input:focus { outline: none; border-color: var(--red); }
-.tag { font-size: 1.15rem; max-width: 34rem; margin: 0.8rem auto 1.5rem; }
+.tag { font-size: 1.05rem; max-width: 34rem; margin: 0 auto 1rem; color: var(--dim); }
 .lifetime { display: flex; gap: 0.5rem; justify-content: center; flex-wrap: wrap; margin: 0 auto 0.9rem; }
 .lifetime label {
   display: flex; align-items: center; gap: 0.4rem; cursor: pointer;
@@ -376,8 +427,33 @@ h2 { font-family: var(--heading); letter-spacing: 0.04em; }
 .room small { color: var(--dim); }
 .actions button { padding: 0.8rem 1.4rem; font-size: 1.1rem; }
 .hint { color: var(--dim); font-size: 0.9rem; }
-.lobby { margin: 2.5rem auto 0; max-width: 30rem; text-align: left; }
-.lobby h2 { font-size: 1.05rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.1em; }
+.lobby { margin: 1.8rem auto 0; max-width: 40rem; text-align: left; }
+.lobby h2, .create h2 {
+  margin: 0 0 0.7rem; font-size: 1.35rem; text-transform: uppercase; letter-spacing: 0.1em; text-align: center;
+}
+.lobby h2 { color: var(--red); }
+.lobby li { transition: border-color 0.15s; }
+.lobby li:hover { border-color: var(--red); }
+.lobby .empty { text-align: center; padding: 1.2rem; border: 1px dashed var(--line); border-radius: 8px; }
+.create {
+  margin: 2.2rem auto 0; max-width: 46rem; padding: 1.2rem 1rem 0.4rem;
+  background: #1c1c22cc; border: 1px solid var(--line); border-radius: 12px;
+}
+.create h2 { color: var(--dim); }
+.about { margin: 3rem auto 0; }
+.stats {
+  display: flex; justify-content: center; flex-wrap: wrap; gap: 0.7rem;
+  max-width: 52rem; margin: 1.2rem auto 0;
+}
+.stat {
+  flex: 1 1 10rem; display: flex; flex-direction: column; align-items: center; padding: 0.7rem 0.5rem;
+  background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--red); border-radius: 8px;
+}
+.stat strong { font: 700 2rem var(--heading); letter-spacing: 0.04em; line-height: 1; }
+.stat span {
+  margin-top: 0.3rem; color: var(--dim); font: 700 0.8rem var(--heading);
+  letter-spacing: 0.14em; text-transform: uppercase;
+}
 .lobby ul { list-style: none; padding: 0; margin: 0; }
 .lobby li {
   display: flex; justify-content: space-between; align-items: center;

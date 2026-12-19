@@ -47,6 +47,15 @@
         </tbody>
       </table>
 
+      <section class="counters">
+        <h2>Etherverse statistics</h2>
+        <p>
+          <span v-for="s in STATS" :key="s.key"><strong>{{ (stats?.[s.key]?.n ?? 0).toLocaleString('en-US') }}</strong> {{ s.label }}</span>
+        </p>
+        <button class="ghost" :disabled="busy" @click="reset">Reset the counters</button>
+        <p class="note">They keep counting through a wipe; only this button sets them back to zero.</p>
+      </section>
+
       <div class="doom">
         <button class="wipe" :disabled="busy" @click="wipe">Wipe the etherverse!</button>
         <p>Deletes every ether, every lobby entry, every missile in flight, and who's online.
@@ -58,7 +67,7 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { isAdmin, adminLogin, adminLogout, nukeEther, wipeEtherverse } from '../admin.js'
+import { isAdmin, adminLogin, adminLogout, nukeEther, wipeEtherverse, resetStats, STATS } from '../admin.js'
 import { flatten, playerList } from '../game.js'
 
 const props = defineProps({ db: { type: Object, required: true }, base: { type: String, required: true } })
@@ -69,6 +78,8 @@ const password = ref('')
 const message = ref('')
 const busy = ref(false)
 const games = ref({})
+const stats = ref(null)
+let unwatchStats = null
 const now = ref(Date.now())
 let unwatch = null
 let clock = null
@@ -107,6 +118,11 @@ function enter() {
   password.value = ''
   message.value = ''
   unwatch = props.db.watch('games', (v) => (games.value = v || {}))
+}
+
+function reset() {
+  if (!confirm('Reset all the statistics to zero?')) return
+  act(() => resetStats(props.db))
 }
 
 async function login() {
@@ -162,11 +178,13 @@ function wipe() {
 
 onMounted(async () => {
   clock = setInterval(() => (now.value = Date.now()), 15000)
+  unwatchStats = props.db.watch('zigbeeWarsAdmin/stats', (v) => (stats.value = v))
   if (await isAdmin(props.db)) enter()
   else state.value = 'login'
 })
 onUnmounted(() => {
   unwatch?.()
+  unwatchStats?.()
   clearInterval(clock)
 })
 </script>
@@ -190,6 +208,11 @@ td.name small { color: var(--dim); }
 .life { display: block; color: var(--dim); }
 button.small { padding: 0.35rem 0.7rem; font-size: 0.85rem; }
 .empty { color: var(--dim); font-style: italic; margin: 2rem 0; }
+.counters { margin: 2.5rem auto 0; max-width: 40rem; }
+.counters h2 { font-size: 1.1rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.1em; }
+.counters p span { margin: 0 0.8rem; white-space: nowrap; }
+.counters strong { font: 700 1.4rem var(--heading); }
+.note { color: var(--dim); font-size: 0.85rem; }
 .doom { margin: 3rem auto 0; max-width: 32rem; }
 .doom p { color: var(--dim); font-size: 0.9rem; }
 .wipe {

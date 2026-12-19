@@ -4,7 +4,7 @@ import { initializeApp } from 'firebase/app'
 import { getAuth, signInAnonymously } from 'firebase/auth'
 import {
   getDatabase, ref, get, set, update, runTransaction, onValue, push, onDisconnect,
-  serverTimestamp, connectDatabaseEmulator
+  serverTimestamp, increment, connectDatabaseEmulator
 } from 'firebase/database'
 
 // `emulator` is only for tests (zw/test/): { host, port, uid } connects to the
@@ -28,6 +28,8 @@ export async function connectFirebase(config, emulator = null) {
     uid,
     // Placeholder for "the server's clock", filled in by the database.
     TIMESTAMP: serverTimestamp(),
+    // Placeholder for "the old value plus one", computed by the database.
+    INCREMENT: increment(1),
     close: () => import('firebase/app').then(({ deleteApp }) => deleteApp(app)),
     async get(path) {
       return (await get(r(path))).val()
