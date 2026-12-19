@@ -7,7 +7,7 @@
 //
 //   games/<id>/meta     { visibility: 'public'|'private', name, host: uid, hostName, createdAt }
 //                       written once, by the creator
-//   games/<id>/state    { status: 'waiting'|'playing'|'over', winner: uid }
+//   games/<id>/state    { status: 'playing'|'over', winner: uid }
 //                       status only moves forward
 //   games/<id>/players/<uid>  { name, joinedAt, alive, online, seat }   only you write
 //                       yours; once dead, you stay dead
@@ -24,8 +24,9 @@
 //   ships/<id>/<uid>    slot number             only its owner can read it
 //   online/<uid>        { name }                 who is on the site now ("Player N")
 //
-// From 2 to MAX_PLAYERS players. The battle starts when the second one joins,
-// and more can join while it's on. No turns: everybody moves and fires at any
+// From 1 to MAX_PLAYERS players. The battle is on from the moment the ether is
+// created: the creator can sit there alone, and others join whenever they
+// like. No turns: everybody moves and fires at any
 // time. A missile is fired on the shooter's own current channel and goes to
 // ALL other players. Each ship has a magazine of MAG_SIZE missiles that can be
 // fired as fast as you like and refills one every REFILL_MS.
@@ -33,7 +34,9 @@
 // Every target resolves each missile itself, because only it knows where its
 // own ship is (nobody can peek at other ships): it shows the missile for
 // WARNING_MS before it strikes, which is the chance to move out of the way. A
-// hit player is out; the last one alive wins.
+// hit player is out; the last one alive wins. Before the first kill, players
+// just come and go; after it, the last one alive also wins when everyone else
+// leaves or goes offline.
 
 // A missile flies unseen for HIDDEN_MS, then is visible on the target's
 // channel for WARNING_MS, then strikes.
@@ -87,7 +90,7 @@ export function flatten(raw) {
   if (!raw?.meta) return null
   return {
     ...raw.meta,
-    status: raw.state?.status || 'waiting',
+    status: raw.state?.status || 'playing',
     winner: raw.state?.winner || null,
     count: Object.keys(raw.players || {}).length,
     seats: raw.seats || {},
@@ -95,6 +98,9 @@ export function flatten(raw) {
     kills: raw.kills || {}
   }
 }
+
+// Has anyone been blown up yet? Until then, leaving doesn't decide anything.
+export const firstBlood = (g) => Object.keys(g?.kills || {}).length > 0
 
 // Players in joining order: [{ uid, name, joinedAt, alive, online }].
 export const playerList = (game) =>
@@ -126,10 +132,10 @@ export async function createGame(db, visibility, name, playerName) {
   if (visibility === 'public') meta.name = name
   await db.update({
     [`games/${id}/meta`]: meta,
-    [`games/${id}/state`]: { status: 'waiting' },
+    [`games/${id}/state`]: { status: 'playing' },
     [`games/${id}/players/${db.uid}`]: { name: playerName, joinedAt: now, alive: true, online: true, seat: 1 },
     [`games/${id}/seats/1`]: db.uid,
-    ...lobbyUpdate(id, { ...meta, status: 'waiting' }, 1)
+    ...lobbyUpdate(id, { ...meta, status: 'playing' }, 1)
   })
   return id
 }
@@ -169,14 +175,7 @@ export async function enterGame(db, id, playerName) {
     }
   }
   const count = flatten(await db.get(`games/${id}`)).count
-  if (count >= 2) {
-    await db.transaction(`games/${id}/state`, (s) => {
-      if (!s) return s
-      if (s.status !== 'waiting') return
-      return { status: 'playing' }
-    })
-  }
-  await db.update(lobbyUpdate(id, { ...g, status: count >= 2 && g.status === 'waiting' ? 'playing' : g.status }, count))
+  await db.update(lobbyUpdate(id, g, count))
 }
 
 // Ends the battle if at most one player is left alive (the winner, or nobody).
@@ -192,15 +191,15 @@ async function settle(db, id) {
   })
 }
 
-// Leaving frees your seat. If only one player is left alive in a battle,
-// they win. (When the last player leaves, the ether's small record stays
+// Leaving frees your seat. After the first kill, if only one player is left
+// alive, they win. (When the last player leaves, the ether's small record stays
 // behind; the rules don't let anyone delete a whole ether.)
 export async function leaveGame(db, id) {
   const g = flatten(await db.get(`games/${id}`))
   const me = g?.players[db.uid]
   if (!me) return
   const rest = playerList(g).filter((p) => p.uid !== db.uid)
-  if (g.status === 'playing') {
+  if (g.status === 'playing' && firstBlood(g)) {
     const alive = rest.filter((p) => p.alive)
     if (alive.length <= 1) {
       await db.update({
@@ -263,11 +262,13 @@ export async function die(db, id, killer, killerName, myName, slot) {
   await settle(db, id)
 }
 
-// Everybody else still alive has been offline for ABANDON_MS: we win.
+// After the first kill, everybody else still alive has been offline for
+// ABANDON_MS: we win.
 export async function claimVictory(db, id) {
   const g = flatten(await db.get(`games/${id}`))
-  if (!g || g.status !== 'playing' || !g.players[db.uid]?.alive) return
-  if (playerList(g).some((p) => p.uid !== db.uid && p.alive && p.online)) return
+  if (!g || g.status !== 'playing' || !g.players[db.uid]?.alive || !firstBlood(g)) return
+  const others = playerList(g).filter((p) => p.uid !== db.uid && p.alive)
+  if (!others.length || others.some((p) => p.online)) return
   await db.transaction(`games/${id}/state`, (s) => {
     if (!s) return s
     if (s.status !== 'playing') return

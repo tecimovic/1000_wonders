@@ -88,7 +88,7 @@
               <strong>{{ g.name || 'Ether ?' }}</strong>
               <small>
                 {{ g.hostName || 'Someone' }} · {{ g.count || 1 }}/{{ MAX_PLAYERS }} nodes ·
-                {{ g.status === 'playing' ? 'battle on' : 'waiting' }} · opened {{ ago(g.createdAt) }}
+                {{ (g.count || 1) === 1 ? 'host all alone' : 'battle on' }} · opened {{ ago(g.createdAt) }}
               </small>
             </span>
             <button @click="openGame(g.id)">Join</button>

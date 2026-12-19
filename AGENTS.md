@@ -108,7 +108,7 @@ zw/                 "Zigbee Wars 2.0": an online multiplayer game on Firebase. �
   src/
     App.vue           Menu: your name, New public/private game, lobby.
     playerName.js     The player-name cookie.
-    components/GameView.vue   One game: waiting, the 16 channels, result.
+    components/GameView.vue   One game: the 16 channels, players, result.
     components/AdminView.vue  Etherverse administration (password, ethers, wipe).
     admin.js          Admin login (PBKDF2 proof), nuke an ether, wipe.
     game.js           Game logic and data layout (on the db interface below).
@@ -384,7 +384,7 @@ Under the menu heading are three "Newsflash" quotes from fans of 1.0
 (`NEWSFLASHES` in `zw/src/App.vue`). They're the owner's words: keep them
 verbatim ("straffing" included).
 
-A multiplayer game, from 2 up to **32 players** ("nodes") per ether. In the UI a
+A multiplayer game, from 1 up to **32 players** ("nodes") per ether. In the UI a
 game is called an **ether**: each one is a separate universe whose missiles
 never reach other ethers ("New public ether", "Leave ether", ...). The code
 and the database still say "game". On the menu, a
@@ -397,9 +397,10 @@ anyone online (`online/<uid>` in the database).
 player can type (up to 40 characters); without one it's "Ether N", the
 smallest N not used in the lobby right now (`defaultRoomName` in
 `game.js`). The lobby shows the host, the number of nodes and whether the
-battle is on. "New private ether" gives a link (`/zw/?ether=<id>`; old `?game=` links still work) to send to
-anyone. The battle in an ether starts when the second player joins, and more can join
-mid-battle (the ether shows an invite link) until it has 32 players
+host is still alone. "New private ether" gives a link (`/zw/?ether=<id>`; old `?game=` links still work) to send to
+anyone. There's **no waiting room**: the battle is on as soon as the ether
+is created, so the creator can sit in it alone (fly around, fire at
+nothing) while others join, mid-battle too (the ether shows an invite link), until it has 32 players
 (`MAX_PLAYERS` in `game.js`, the one place to change the cap). The 33rd gets "Maximum ether congestion reached, no more nodes can join the
 network." Leaving an ether frees the slot.
 
@@ -415,8 +416,12 @@ shooter's own browser. An incoming missile flies unseen for 1 s
 (`HIDDEN_MS`), then shows up for 0.5 s (`WARNING_MS`) before it strikes: the
 target can move out of the way. A ship on that channel when it strikes is
 blown up; its player is out and watches the rest. The **last node
-standing wins**; so does the last one left when everyone else leaves, or
-when every other living player has been offline for 10 s (`ABANDON_MS`).
+standing wins**. After the first kill (`firstBlood` in `game.js`), so does
+the last one left when everyone else leaves, or when every other living
+player has been offline for 10 s (`ABANDON_MS`). Before it, players just
+come and go: someone who drops in and leaves doesn't hand the creator a
+victory and close the ether. While the host of a public ether is alone,
+it's listed in the lobby only while the host is connected.
 The game shows all players (alive, offline, blown up) and a casualty feed.
 
 Look: themed on the Zigbee wireless protocol: Zigbee red (`--red` in
@@ -434,7 +439,7 @@ so that **`zw/database.rules.json` can check every write**:
 
 - You can only write your own player entry; dead players stay dead; only the
   victim records their death; `meta` is written once; `state` only moves
-  forward (waiting → playing → over), and a winner must be alive.
+  forward (playing → over), and a winner must be alive.
 - The 32-player cap is 32 **seats**: joining claims a free seat together with
   the player entry, so the server enforces the cap even under races.
 - A missile must be yours, on channel 11–26, stamped with the server's

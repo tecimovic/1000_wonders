@@ -4,7 +4,7 @@
 import { connectFirebase } from '../src/net/firebaseDb.js'
 import { adminRecord, adminLogin, isAdmin, nukeEther, wipeEtherverse } from '../src/admin.js'
 import {
-  createGame, enterGame, leaveGame, ensureShip, fire, die, flatten, MAX_PLAYERS, CONGESTION
+  createGame, enterGame, leaveGame, firstBlood, ensureShip, fire, die, flatten, MAX_PLAYERS, CONGESTION
 } from '../src/game.js'
 
 const config = { apiKey: 'demo', projectId: 'demo-zw', databaseURL: 'http://127.0.0.1:9000?ns=demo-zw-default-rtdb' }
@@ -115,7 +115,7 @@ await denied('Bob gives himself a 10,000-character name', () => bob.update({ [`g
 await denied('Bob reads Alice\'s ship position', () => bob.get(`ships/${g}/alice`))
 await denied('Bob puts his ship on channel 42', () => bob.update({ [`ships/${g}/bob`]: 42 }))
 await denied('an outsider forges a lobby entry', () =>
-  mallory.update({ [`lobby/${g}`]: { name: 'Free stuff', hostName: 'x', host: 'x', createdAt: 1, count: 1, status: 'waiting' } }))
+  mallory.update({ [`lobby/${g}`]: { name: 'Free stuff', hostName: 'x', host: 'x', createdAt: 1, count: 1, status: 'playing' } }))
 await denied('an outsider deletes the lobby entry', () => mallory.update({ [`lobby/${g}`]: null }))
 await allowed('Bob renames himself (his own entry)', () => bob.update({ [`games/${g}/players/bob/name`]: 'Bobby' }))
 await allowed('Bob goes offline and back online', async () => {
@@ -170,6 +170,27 @@ try {
 } catch (e) {
   check(e.message === CONGESTION, `the game code says: "${e.message}"`)
 }
+
+console.log('Solo ethers')
+const s1 = await createGame(alice, 'public', 'Solo', 'Alice')
+check(flatten(await alice.get(`games/${s1}`)).status === 'playing', 'a new ether is on right away')
+await allowed('Alice fires, all alone', () => fire(alice, s1, 15, 4))
+await enterGame(bob, s1, 'Bob')
+await leaveGame(bob, s1)
+const solo = flatten(await alice.get(`games/${s1}`))
+check(solo.status === 'playing' && solo.count === 1 && !solo.winner && !firstBlood(solo),
+  `Bob drops in and out before first blood: no victory, the ether goes on (${solo.status}, ${solo.count})`)
+check((await alice.get(`lobby/${s1}`))?.count === 1, 'and it stays in the lobby')
+await denied('an ether created in the old "waiting" state', () => {
+  const x = alice.newKey('games')
+  return alice.update({
+    [`games/${x}/meta`]: { visibility: 'private', host: 'alice', hostName: 'Alice', createdAt: 1 },
+    [`games/${x}/state`]: { status: 'waiting' },
+    [`games/${x}/players/alice`]: { name: 'Alice', joinedAt: 1, alive: true, seat: 1 },
+    [`games/${x}/seats/1`]: 'alice'
+  })
+})
+await denied('an over ether is reopened', () => bob.update({ [`games/${g}/state`]: { status: 'playing' } }))
 
 console.log('Etherverse administration')
 // As the database owner (bypassing the rules), like the Firebase console.

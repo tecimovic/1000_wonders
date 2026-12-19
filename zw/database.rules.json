@@ -30,9 +30,9 @@
         },
         "state": {
           ".write": "auth != null && (data.parent().child('players').child(auth.uid).exists() || newData.parent().child('players').child(auth.uid).exists())",
-          ".validate": "newData.hasChild('status') && ((!data.exists() && newData.child('status').val() === 'waiting') || (data.child('status').val() === 'waiting' && newData.child('status').val() === 'playing' && newData.parent().child('meta').child('host').val() !== auth.uid) || (data.child('status').val() === 'playing' && newData.child('status').val() === 'over'))",
+          ".validate": "newData.hasChild('status') && ((!data.exists() && newData.child('status').val() === 'playing') || (data.child('status').val() === 'playing' && newData.child('status').val() === 'over'))",
           "status": {
-            ".validate": "newData.val() === 'waiting' || newData.val() === 'playing' || newData.val() === 'over'"
+            ".validate": "newData.val() === 'playing' || newData.val() === 'over'"
           },
           "winner": {
             ".validate": "newData.isString() && newData.parent().child('status').val() === 'over' && newData.parent().parent().child('players').child(newData.val()).child('alive').val() === true"
@@ -170,7 +170,7 @@
           ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() < 32"
         },
         "status": {
-          ".validate": "newData.val() === 'waiting' || newData.val() === 'playing'"
+          ".validate": "newData.val() === 'playing'"
         },
         "$other": {
           ".validate": false

@@ -20,18 +20,7 @@
 
       <!-- Status line -->
       <section class="status" :class="statusClass">
-        <template v-if="game.status === 'waiting'">
-          <h2>Waiting for more nodes…</h2>
-          <p v-if="game.visibility === 'public'">
-            Your ether is in the public lobby. The battle starts as soon as someone joins.
-          </p>
-          <p v-else>Send this link to as many friends as you like (up to {{ MAX_PLAYERS - 1 }}):</p>
-          <div v-if="game.visibility !== 'public'" class="link">
-            <input :value="link" readonly @focus="$event.target.select()" />
-            <button @click="copy">{{ copied ? 'Copied!' : 'Copy' }}</button>
-          </div>
-        </template>
-        <template v-else-if="game.status === 'over'">
+        <template v-if="game.status === 'over'">
           <h2>{{ won ? 'Victory!' : `${winnerName} wins.` }}</h2>
           <p>{{ won ? 'Last node standing. The ether is yours.' : myDeathText || 'Better luck next time.' }}</p>
         </template>
@@ -42,8 +31,15 @@
         <template v-else>
           <h2 v-if="incomingSlots.length" class="alarm">Incoming on CH {{ incomingSlots.join(', ') }}!</h2>
           <h2 v-else-if="ammo === 0">Magazine empty! Reloading…</h2>
+          <h2 v-else-if="players.length === 1">All alone in the ether.</h2>
           <h2 v-else>Line up and fire!</h2>
-          <p v-if="abandonAt" class="offline">
+          <p v-if="players.length === 1" class="last">
+            {{ game.visibility === 'public'
+              ? 'Your ether is in the public lobby: anyone can drop in.'
+              : 'Send the invite link below to your friends.' }}
+            Meanwhile, fly around and shoot at nothing. Nobody's judging.
+          </p>
+          <p v-else-if="abandonAt" class="offline">
             Everybody else went offline. You win in {{ abandonLeft }} s unless they come back.
           </p>
           <p v-else-if="note" class="last">{{ note }}</p>
@@ -51,7 +47,7 @@
       </section>
 
       <!-- The 16 channels -->
-      <section v-if="game.status !== 'waiting'" class="arena">
+      <section class="arena">
         <div class="band"><span>2.4 GHz band</span><span>MHz</span></div>
         <div class="lane">
           <div
@@ -137,7 +133,7 @@
 
       <div class="bottom">
         <button class="ghost" @click="leave">
-          {{ game.status === 'waiting' && players.length === 1 ? 'Cancel ether' : 'Leave ether' }}
+          Leave ether
         </button>
       </div>
     </template>
@@ -148,7 +144,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   SLOTS, HIDDEN_MS, WARNING_MS, MAG_SIZE, REFILL_MS, MAX_PLAYERS, ABANDON_MS,
-  playerList, flatten, isSlot, enterGame, leaveGame, ensureShip, moveShip, fire, die, claimVictory
+  playerList, flatten, firstBlood, isSlot, enterGame, leaveGame, ensureShip, moveShip, fire, die, claimVictory
 } from '../game.js'
 import { NUKED } from '../admin.js'
 
@@ -358,7 +354,7 @@ function onMissiles(ms) {
 // If every other living player is offline, win after ABANDON_MS.
 function checkAbandoned() {
   const others = alivePlayers.value.filter((p) => p.uid !== uid)
-  const abandoned = canAct.value && others.length > 0 && others.every((p) => !p.online)
+  const abandoned = canAct.value && firstBlood(game.value) && others.length > 0 && others.every((p) => !p.online)
   if (abandoned && !abandonTimer) {
     abandonAt.value = Date.now() + ABANDON_MS
     abandonTimer = setTimeout(() => {
@@ -389,9 +385,10 @@ function onGame(raw) {
     return
   }
 
-  // The host keeps a public game listed while it waits for a second player;
-  // after that the lobby entry is kept up to date as players come and go.
-  const listed = g.host === uid && g.status === 'waiting' && g.visibility === 'public'
+  // While the host sits alone in a public ether, it's listed only while the
+  // host is connected (closing the tab unlists it). Once others are in, the
+  // lobby entry is kept up to date as players come and go.
+  const listed = g.host === uid && g.count === 1 && g.status === 'playing' && g.visibility === 'public'
   if (listed && !stopLobby) {
     stopLobby = props.db.whileConnected(`lobby/${props.gameId}`, {
       name: g.name,
@@ -399,7 +396,7 @@ function onGame(raw) {
       host: g.host,
       createdAt: g.createdAt,
       count: 1,
-      status: 'waiting'
+      status: 'playing'
     })
   } else if (!listed && stopLobby) {
     stopLobby()
