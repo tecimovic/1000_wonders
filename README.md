@@ -93,7 +93,9 @@ Each app lives in its own folder (`lg/`, `train/`, `billy/`, `tommix/`, `zw/`, `
 `index.html` and Vite config. All apps share one `package.json`. The
 landing page builds its menu from `public/apps.json`, so adding an app
 means creating its folder and adding one entry (icon, title, subtitle and
-URI) to that file.
+URI) to that file. Each card shows a small click counter in its corner,
+kept in the site's own Firebase project (setup steps in
+[`site/doc/firebase-setup.md`](site/doc/firebase-setup.md)).
 
 Building and deploying go through `./p`, a small script that compiles and
 runs **platy**, a Go command-line tool in `src-dev/` (so you'll need Go).

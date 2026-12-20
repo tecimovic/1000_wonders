@@ -1,0 +1,17 @@
+{
+  "rules": {
+    "clicks": {
+      ".read": true,
+      "$app": {
+        ".write": "auth != null && newData.exists()",
+        ".validate": "$app.matches(/^(lg|train|billy|tommix|zw|fp)$/) && newData.isNumber() && newData.val() === (data.isNumber() ? data.val() : 0) + 1 && newData.parent().parent().child('last').child(auth.uid).val() === now"
+      }
+    },
+    "last": {
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid && newData.exists()",
+        ".validate": "newData.isNumber() && newData.val() === now && (!data.exists() || (data.isNumber() && data.val() <= now - 2000))"
+      }
+    }
+  }
+}

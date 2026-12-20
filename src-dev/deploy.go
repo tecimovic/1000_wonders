@@ -51,8 +51,9 @@ func deploy(repo string, sel Selection, opt deployOptions) error {
 }
 
 // publishRules tests an app's database rules in the emulator (npm run
-// test:<app>-rules) and publishes them to its Firebase project: the
-// projectId in <app>/src/firebaseConfig.js (skipped while that's empty).
+// test:<dir>-rules) and publishes them to its Firebase project: the
+// projectId in <dir>/src/firebaseConfig.js (skipped while that's empty),
+// where <dir> is RulesDir() (the app's folder; site/ for home).
 func publishRules(repo string, a App, opt deployOptions) error {
 	env := "SKIP_" + strings.ToUpper(a.Name) + "_RULES"
 	if opt.noFirebase {
@@ -63,7 +64,7 @@ func publishRules(repo string, a App, opt deployOptions) error {
 		fmt.Printf("%s is set: not testing or publishing the database rules of %s (publish them by hand).\n", env, a.Title)
 		return nil
 	}
-	cfg := "./" + a.Name + "/src/firebaseConfig.js"
+	cfg := "./" + a.RulesDir() + "/src/firebaseConfig.js"
 	project, err := output(repo, "node", "-e",
 		"import('"+cfg+"').then(m => console.log(m.default.projectId || ''))")
 	if err != nil {
@@ -73,8 +74,8 @@ func publishRules(repo string, a App, opt deployOptions) error {
 		fmt.Printf("%s has no Firebase project yet (%s): skipping its rules.\n", a.Title, cfg)
 		return nil
 	}
-	test := []string{"run", "test:" + a.Name + "-rules"}
-	publish := []string{"-y", firebase, "deploy", "--only", "database", "--config", a.Name + "/firebase.json",
+	test := []string{"run", "test:" + a.RulesDir() + "-rules"}
+	publish := []string{"-y", firebase, "deploy", "--only", "database", "--config", a.RulesDir() + "/firebase.json",
 		"--project", project, "--non-interactive"}
 	if opt.dryRun {
 		fmt.Printf("Would test the database rules of %s: npm %s\n", a.Title, strings.Join(test, " "))

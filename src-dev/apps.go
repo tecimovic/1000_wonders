@@ -17,7 +17,16 @@ import (
 type App struct {
 	Name  string // "home", or the folder name (= the uri /<name>/)
 	Title string // from public/apps.json
-	Rules bool   // has Firebase database rules (<name>/firebase.json)
+	Rules bool   // has Firebase database rules (<RulesDir>/firebase.json)
+}
+
+// The folder of its Firebase database rules, config and tests: the app's
+// own, except for home's, which live in site/ (the landing page's code).
+func (a App) RulesDir() string {
+	if a.IsHome() {
+		return "site"
+	}
+	return a.Name
 }
 
 const home = "home"
@@ -77,6 +86,7 @@ func discoverApps(repo string) ([]App, error) {
 		}
 	}
 	apps := []App{{Name: home, Title: "The landing page"}}
+	apps[0].Rules = exists(filepath.Join(repo, apps[0].RulesDir(), "firebase.json"))
 	entries, err := os.ReadDir(repo)
 	if err != nil {
 		return nil, err

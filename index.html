@@ -33,6 +33,7 @@
         border: 1px solid #262640;
         border-radius: 14px;
         background: #0e0e1c;
+        position: relative;
         color: inherit;
         text-decoration: none;
         transition: border-color .15s, background .15s, transform .15s;
@@ -57,6 +58,16 @@
       .text span { display: block; font-size: 14px; color: #9a9ab0; margin-top: 3px; }
       code { flex: none; color: #7a7a95; font-size: 13px; }
       .status { color: #9a9ab0; }
+      /* How many times the card was clicked (empty until the counts load). */
+      .clicks {
+        position: absolute;
+        right: 10px;
+        bottom: 5px;
+        font-size: 11px;
+        line-height: 1;
+        color: #6a6a88;
+        font-variant-numeric: tabular-nums;
+      }
       @media (max-width: 420px) { code { display: none; } }
     </style>
   </head>
@@ -67,61 +78,6 @@
       <p id="status" class="status">Loading…</p>
     </main>
 
-    <script>
-      // The list of apps lives in /apps.json:
-      //   [{ "icon": "/x.png", "title": "...", "subtitle": "...", "uri": "/app/" }, ...]
-      (async function () {
-        var status = document.getElementById('status');
-        var apps;
-        try {
-          var res = await fetch('/apps.json', { cache: 'no-cache' });
-          if (!res.ok) throw new Error('HTTP ' + res.status);
-          apps = await res.json();
-        } catch (e) {
-          status.textContent = 'Could not load the list of apps (' + e.message + ').';
-          return;
-        }
-
-        // If the server handed us this page for /<app> or /<app>/anything
-        // (no trailing slash, or a 404 fallback), forward to that app.
-        var first = location.pathname.split('/')[1];
-        if (first) {
-          var match = apps.find(function (a) { return a.uri.split('/')[1] === first; });
-          if (match) { location.replace(match.uri + location.search + location.hash); return; }
-        }
-
-        var list = document.getElementById('apps');
-        apps.forEach(function (app) {
-          var a = document.createElement('a');
-          a.href = app.uri;
-
-          var icon = document.createElement('div');
-          icon.className = 'icon';
-          if (app.icon) {
-            var img = document.createElement('img');
-            img.src = app.icon;
-            img.alt = '';
-            icon.appendChild(img);
-          }
-
-          var text = document.createElement('div');
-          text.className = 'text';
-          var title = document.createElement('strong');
-          title.textContent = app.title;
-          var subtitle = document.createElement('span');
-          subtitle.textContent = app.subtitle || '';
-          text.append(title, subtitle);
-
-          var uri = document.createElement('code');
-          uri.textContent = app.uri.replace(/\/$/, '');
-
-          a.append(icon, text, uri);
-          var li = document.createElement('li');
-          li.appendChild(a);
-          list.appendChild(li);
-        });
-        status.remove();
-      })();
-    </script>
+    <script type="module" src="./site/src/main.js"></script>
   </body>
 </html>
