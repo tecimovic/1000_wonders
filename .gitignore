@@ -2,3 +2,6 @@ node_modules/
 dist/
 database-debug.log
 src-dev/platy
+lg/mod/build/
+lg/mod/.gradle/
+lg/mod/src/main/resources/lgmap-firebase.json

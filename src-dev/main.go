@@ -16,7 +16,7 @@ func main() {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(appsCmd(), buildCmd(), deployCmd())
+	root.AddCommand(appsCmd(), buildCmd(), deployCmd(), lgCmd())
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		os.Exit(1)
@@ -103,8 +103,9 @@ func deployCmd() *cobra.Command {
 		Use:   "deploy",
 		Short: "Build, test and publish the database rules, then FTP-upload (all, or only --app <x>)",
 		Long: `Deploys platycore.com: builds, then for each app with Firebase database
-rules (zw, fp) tests them in the emulator and publishes them to the app's
-Firebase project, and only then uploads dist/ by FTP. Any failure stops it
+rules (home, zw, fp, lg) tests them in the emulator and publishes them to
+the app's Firebase project, writes the app's data if it has any (lg: the
+lg/places.json into an empty database), and only then uploads dist/ by FTP. Any failure stops it
 before the upload, so new code never meets old rules.
 
 With --app, all of that happens only for those apps: only their build, their
@@ -130,7 +131,7 @@ Firebase work and deploys only the web app.`,
 	}
 	addAppFlag(cmd, &names)
 	cmd.Flags().BoolVar(&opt.noFirebase, "no-firebase-deploy", false,
-		"deploy only the web app: don't test or publish any Firebase database rules")
+		"deploy only the web app: no Firebase rules tests, rules or data")
 	cmd.Flags().BoolVarP(&opt.dryRun, "dry-run", "n", false, "only show what would be done (builds nothing, publishes nothing, uploads nothing)")
 	return cmd
 }

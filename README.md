@@ -17,6 +17,10 @@ Vue 3 apps:
   interactive map of a Minecraft world (Overworld, Nether and End), with
   the world's Constitution one click away (or share it directly:
   [platycore.com/lg/constitution](http://platycore.com/lg/constitution)).
+  The places are live: players with the *Map Marker* mod (a Fabric client
+  mod for Minecraft Java 26.4.1, in [`lg/mod/`](lg/mod/README.md)) press
+  Ctrl-M in the game, name the spot they're standing on, and it shows up
+  on the map for everyone. Posting is for players on the map's allow-list.
 - **[/train/](http://platycore.com/train/)**: live public transportation
   data for **Boston (MBTA)**, **Budapest (BKK)**, **London (TfL)** and **Oslo (Ruter)**. A picker at the top
   chooses the city, and more transit systems can be added. For the chosen system it
@@ -127,6 +131,13 @@ Working on Zigbee Wars? Start with
 Firebase database rules fit together, where every number lives
 (`zw/src/config.js`), how to test the rules in the emulator, and how to
 deploy without breaking players mid-battle.
+
+Working on the map? Its places live in its own Firebase project, lg-world
+(setup steps in [`lg/doc/firebase-setup.md`](lg/doc/firebase-setup.md));
+`lg/places.json` is its backup: `./p lg download` saves the database into
+it, and `./p lg upload` puts the file back on top of the database.
+`./p lg mod build` builds the Map Marker mod, and `./p lg allow add` lets a
+player post.
 
 Working on Greg's Virtual Fire Pit? It has its own Firebase project (setup
 steps in [`fp/doc/firebase-setup.md`](fp/doc/firebase-setup.md)); until

@@ -2,7 +2,11 @@
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import WorldMap from './components/WorldMap.vue'
 import ConstitutionOverlay from './components/ConstitutionOverlay.vue'
-import places from '../places.json'
+import { livePlaces } from './livePlaces.js'
+
+// The places: live from the lg-world database (posted from the game with the
+// Map Marker mod, lg/mod/), or lg/places.json until that's set up.
+const { places } = livePlaces()
 
 const tabs = [
   { id: 'overworld', label: 'Overworld',  panelClass: 'map-overworld', markerColor: '#4ade80', gridColor: '#22c55e' },

@@ -90,7 +90,8 @@ const markers = computed(() => {
     wy: place.y,
     wz: place.z,
     description: typeof place.type === 'string' ? place.type : null,
-    features: place.features ?? []
+    features: place.features ?? [],
+    who: place.who ?? null // posted from the game by this player
   }))
 })
 
@@ -439,10 +440,11 @@ function coordText(m) {
 
 function typeText(m) {
   if (!m.description) return ''
+  const by = m.who ? ` · by ${m.who}` : ''
   if (m.features && m.features.length > 0) {
-    return `${m.description}: ${m.features.join(', ')}`
+    return `${m.description}: ${m.features.join(', ')}${by}`
   }
-  return m.description
+  return m.description + by
 }
 
 const viewBox = computed(() => {

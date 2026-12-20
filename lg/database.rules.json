@@ -1,0 +1,59 @@
+{
+  "rules": {
+    "places": {
+      ".read": true,
+      "$dim": {
+        "$id": {
+          ".write": "auth != null && root.child('allow').child(auth.uid).exists() && !data.exists() && newData.exists()",
+          ".validate": "$dim.matches(/^(overworld|nether|end)$/) && newData.hasChildren(['name', 'x', 'y', 'z', 'type', 'by', 'who', 'at']) && newData.parent().parent().parent().child('last').child(auth.uid).val() === now",
+          "name": {
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60 && newData.val().matches(/[^ ]/)"
+          },
+          "x": {
+            ".validate": "newData.isNumber() && newData.val() >= -30000000 && newData.val() <= 30000000 && newData.val() % 1 === 0"
+          },
+          "y": {
+            ".validate": "newData.isNumber() && newData.val() >= -64 && newData.val() <= 320 && newData.val() % 1 === 0"
+          },
+          "z": {
+            ".validate": "newData.isNumber() && newData.val() >= -30000000 && newData.val() <= 30000000 && newData.val() % 1 === 0"
+          },
+          "type": {
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40 && root.child('meta').child('types').child(newData.val()).exists()"
+          },
+          "features": {
+            "$i": {
+              ".validate": "$i.matches(/^[0-7]$/) && newData.isString() && newData.val().length >= 1 && newData.val().length <= 32"
+            }
+          },
+          "by": {
+            ".validate": "newData.val() === auth.uid"
+          },
+          "who": {
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 16"
+          },
+          "at": {
+            ".validate": "newData.val() === now"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "meta": {
+      ".read": true
+    },
+    "allow": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid"
+      }
+    },
+    "last": {
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid && newData.exists()",
+        ".validate": "newData.isNumber() && newData.val() === now && (!data.exists() || (data.isNumber() && data.val() <= now - 5000))"
+      }
+    }
+  }
+}

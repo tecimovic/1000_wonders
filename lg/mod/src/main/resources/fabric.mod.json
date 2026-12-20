@@ -1,0 +1,20 @@
+{
+	"schemaVersion": 1,
+	"id": "lgmap",
+	"version": "${version}",
+	"name": "World of 1000 Wonders: Map Marker",
+	"description": "Ctrl-M marks the place you're standing on, and posts it to the World of 1000 Wonders map (platycore.com/lg/).",
+	"authors": ["platycore.com"],
+	"contact": { "homepage": "https://platycore.com/lg/" },
+	"license": "CC0-1.0",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["com.platycore.lgmap.LgMapClient"]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4.1",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

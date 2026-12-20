@@ -402,9 +402,7 @@
             "y": 63,
             "z": 2,
             "type": "house",
-            "features": [
-                "portal"
-            ]
+            "features": ["portal"]
         },
         {
             "name": "Station House",
@@ -428,9 +426,7 @@
             "y": 75,
             "z": 205,
             "type": "house",
-            "features": [
-                "portal"
-            ]
+            "features": ["portal"]
         },
         {
             "name": "House by the Berry Meadow",
@@ -462,9 +458,7 @@
             "y": 81,
             "z": -1511,
             "type": "house",
-            "features": [
-                "mine"
-            ]
+            "features": ["mine"]
         },
         {
             "name": "Thugeesville",
@@ -504,9 +498,7 @@
             "y": 62,
             "z": -1797,
             "type": "house",
-            "features": [
-                "mine"
-            ]
+            "features": ["mine"]
         },
         {
             "name": "Forbidden Scute Research Station",
@@ -594,9 +586,7 @@
             "y": 76,
             "z": -2602,
             "type": "house",
-            "features": [
-                "portal"
-            ]
+            "features": ["portal"]
         },
         {
             "name": "Jungle Frontier Encampment",
@@ -732,9 +722,7 @@
             "y": 60,
             "z": 2273,
             "type": "house",
-            "features": [
-                "mine"
-            ]
+            "features": ["mine"]
         },
         {
             "name": "Forrest River Outpost",
@@ -742,9 +730,7 @@
             "y": 70,
             "z": 2068,
             "type": "house",
-            "features": [
-                "village"
-            ]
+            "features": ["village"]
         },
         {
             "name": "YAHP Guardhouse",
@@ -752,9 +738,7 @@
             "y": 62,
             "z": 1026,
             "type": "house",
-            "features": [
-                "portal"
-            ]
+            "features": ["portal"]
         },
         {
             "name": "Rock Island Shelter",
@@ -818,9 +802,7 @@
             "y": 71,
             "z": 200,
             "type": "house",
-            "features": [
-                "portal"
-            ]
+            "features": ["portal"]
         },
         {
             "name": "White Dove Pillager Outreach",
@@ -836,9 +818,7 @@
             "y": 73,
             "z": 128,
             "type": "house",
-            "features": [
-                "portal"
-            ]
+            "features": ["portal"]
         },
         {
             "name": "Lava Beach Cottage",
@@ -846,9 +826,7 @@
             "y": 64,
             "z": 260,
             "type": "house",
-            "features": [
-                "portal"
-            ]
+            "features": ["portal"]
         },
         {
             "name": "Far East Embassy",
@@ -864,9 +842,7 @@
             "y": 64,
             "z": 961,
             "type": "house",
-            "features": [
-                "portal"
-            ]
+            "features": ["portal"]
         },
         {
             "name": "Impossible Forrest",
@@ -2066,7 +2042,7 @@
             "y": 74,
             "z": 8375,
             "type": "village",
-            "features": ["developed", "ghast","honey farm"]
+            "features": ["developed", "ghast", "honey farm"]
         },
         {
             "name": "Pancho Beach",

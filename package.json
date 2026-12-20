@@ -17,7 +17,9 @@
     "test:fp-rules": "npm run build:fp-rules && npx -y firebase-tools@16.0.0 emulators:exec --config fp/firebase.json --project demo-fp --only database 'node fp/test/rules.test.mjs'",
     "build:fp-rules": "node fp/scripts/build-rules.mjs",
     "test:site-rules": "npm run build:site-rules && npx -y firebase-tools@16.0.0 emulators:exec --config site/firebase.json --project demo-site --only database 'node site/test/rules.test.mjs'",
-    "build:site-rules": "node site/scripts/build-rules.mjs"
+    "build:site-rules": "node site/scripts/build-rules.mjs",
+    "test:lg-rules": "npm run build:lg-rules && npx -y firebase-tools@16.0.0 emulators:exec --config lg/firebase.json --project demo-lg --only database 'node lg/test/rules.test.mjs'",
+    "build:lg-rules": "node lg/scripts/build-rules.mjs"
   },
   "dependencies": {
     "firebase": "^13.5.1",

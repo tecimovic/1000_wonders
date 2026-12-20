@@ -65,10 +65,9 @@ func publishRules(repo string, a App, opt deployOptions) error {
 		return nil
 	}
 	cfg := "./" + a.RulesDir() + "/src/firebaseConfig.js"
-	project, err := output(repo, "node", "-e",
-		"import('"+cfg+"').then(m => console.log(m.default.projectId || ''))")
+	project, err := firebaseProject(repo, a.RulesDir())
 	if err != nil {
-		return fmt.Errorf("reading the projectId from %s failed: %w (nothing uploaded)", cfg, err)
+		return fmt.Errorf("%w (nothing uploaded)", err)
 	}
 	if project == "" {
 		fmt.Printf("%s has no Firebase project yet (%s): skipping its rules.\n", a.Title, cfg)
@@ -77,9 +76,16 @@ func publishRules(repo string, a App, opt deployOptions) error {
 	test := []string{"run", "test:" + a.RulesDir() + "-rules"}
 	publish := []string{"-y", firebase, "deploy", "--only", "database", "--config", a.RulesDir() + "/firebase.json",
 		"--project", project, "--non-interactive"}
+	// An app may also keep data in its database (lg: places.json into an empty database, and the types), written
+	// by <dir>/scripts/deploy-data.mjs after the rules.
+	data := a.RulesDir() + "/scripts/deploy-data.mjs"
+	hasData := exists(filepath.Join(repo, data))
 	if opt.dryRun {
 		fmt.Printf("Would test the database rules of %s: npm %s\n", a.Title, strings.Join(test, " "))
 		fmt.Printf("Would publish them to Firebase (%s): npx %s\n", project, strings.Join(publish, " "))
+		if hasData {
+			fmt.Printf("Would write its data: node %s --project %s\n", data, project)
+		}
 		return nil
 	}
 	fmt.Printf("Testing the database rules of %s.\n", a.Title)
@@ -90,7 +96,24 @@ func publishRules(repo string, a App, opt deployOptions) error {
 	if err := run(repo, nil, "npx", publish...); err != nil {
 		return fmt.Errorf("publishing the rules of %s failed (logged in? see AGENTS.md): nothing uploaded", a.Name)
 	}
+	if hasData {
+		fmt.Printf("Writing the data of %s to Firebase (%s).\n", a.Title, project)
+		if err := run(repo, nil, "node", data, "--project", project); err != nil {
+			return fmt.Errorf("writing the data of %s failed: nothing uploaded", a.Name)
+		}
+	}
 	return nil
+}
+
+// firebaseProject: the projectId in <dir>/src/firebaseConfig.js ("" while empty).
+func firebaseProject(repo, dir string) (string, error) {
+	cfg := "./" + dir + "/src/firebaseConfig.js"
+	project, err := output(repo, "node", "-e",
+		"import('"+cfg+"').then(m => console.log(m.default.projectId || ''))")
+	if err != nil {
+		return "", fmt.Errorf("reading the projectId from %s failed: %w", cfg, err)
+	}
+	return project, nil
 }
 
 // upload sends the selected parts of dist/ to the server with the ftp
