@@ -20,7 +20,9 @@ Vue 3 apps:
   The places are live: players with the *Map Marker* mod (a Fabric client
   mod for Minecraft Java 26.4.1, in [`lg/mod/`](lg/mod/README.md)) press
   Ctrl-M in the game, name the spot they're standing on, and it shows up
-  on the map for everyone. Posting is for players on the map's allow-list.
+  on the map for everyone within a second. Posting is for players on the
+  map's allow-list. See [How to install the Minecraft
+  mod?](#how-to-install-the-minecraft-mod) below.
 - **[/train/](http://platycore.com/train/)**: live public transportation
   data for **Boston (MBTA)**, **Budapest (BKK)**, **London (TfL)** and **Oslo (Ruter)**. A picker at the top
   chooses the city, and more transit systems can be added. For the chosen system it
@@ -169,6 +171,47 @@ npm run dev
 
 Then open the URL that Vite prints. The landing page links to every app.
 To try the production build, run `./p build && npm run preview`.
+
+# How to install the Minecraft mod?
+
+The *Map Marker* mod lets you add places to the
+[World of 1000 Wonders map](http://platycore.com/lg/) from inside
+Minecraft. It runs only in your own game: nothing gets installed on the
+Minecraft server, and the other players don't need it.
+
+1. **Install Fabric Loader** for Minecraft **26.4.1**: run Fabric's
+   installer from [fabricmc.net/use](https://fabricmc.net/use/), choose
+   "Client" and version 26.4.1. It adds a Fabric profile
+   ("fabric-loader-…-26.4.1") to the Minecraft Launcher.
+2. **Get two jars:** **Fabric API** for 26.4.1 from
+   [Modrinth](https://modrinth.com/mod/fabric-api) (pick the file for
+   26.4.1), and the mod itself, `lgmap-<version>.jar`, from the map's owner.
+3. **Put both into your mods folder** (create it if it isn't there):
+   - Windows: `%APPDATA%\.minecraft\mods`
+   - macOS: `~/Library/Application Support/minecraft/mods`
+   - Linux: `~/.minecraft/mods`
+4. **Start Minecraft with the Fabric profile**, join any world or server,
+   and press **Ctrl-M**. The first time, it tells you you're not on the
+   map's allow-list yet: click **Copy my id** and send the id to the map's
+   owner, who adds you.
+5. **Mark places:** stand where you want, press **Ctrl-M**, type a name,
+   click the type button until it shows the right type, add features if you
+   like (comma-separated), and click **Post to the map**. It shows up on
+   [platycore.com/lg](http://platycore.com/lg/) within a second. You can
+   post once every 5 seconds. Posts can't be edited or deleted from the
+   game, so ask the owner if you made a typo.
+
+Good to know:
+
+- You can change the key in Options → Controls → Key Binds → "World of 1000
+  Wonders". To use it without Ctrl, set `"requireCtrl": false` in
+  `config/lgmap.json` (in your `.minecraft` folder).
+- **Keep `config/lgmap-signin.json`.** It's the mod's identity: lose it, and
+  you get a new id that has to be put on the allow-list again.
+
+For the map's owner: `./p lg mod build` builds the jar (and `./p lg mod
+install` puts it straight into your own mods folder), and `./p lg allow add
+<id> <name>` lets someone post. More in [`lg/mod/README.md`](lg/mod/README.md).
 
 ---
 

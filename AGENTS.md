@@ -976,6 +976,36 @@ tested against the auth + database emulators (sign-in, allow check, post,
 cooldown refusal, refresh after a restart, offline); the screen itself has
 only been compiled, never run in the game.
 
+**Installing the mod (for players).** Nothing is installed on the
+Minecraft server, and other players need nothing:
+
+1. Install **Fabric Loader** for Minecraft **26.4.1** with Fabric's
+   installer (https://fabricmc.net/use/, "Client", pick 26.4.1). It adds a
+   "fabric-loader-…-26.4.1" profile to the Minecraft Launcher.
+2. Download **Fabric API** for 26.4.1 (https://modrinth.com/mod/fabric-api,
+   the file for 26.4.1) and get the mod's jar, `lgmap-<version>.jar`, from
+   the map's owner (who builds it with `./p lg mod build`; on the owner's own
+   machine `./p lg mod install` does steps 2–3 for the mod).
+3. Put both jars into the **mods folder** (create it if it's missing):
+   Windows `%APPDATA%\.minecraft\mods`, macOS
+   `~/Library/Application Support/minecraft/mods`, Linux
+   `~/.minecraft/mods`.
+4. Start the game with the Fabric profile, join any world or server, and
+   press **Ctrl-M**. The first time it says you're not on the allow-list:
+   click **Copy my id** and send the id to the map's owner, who runs `./p lg
+   allow add <id> <name>`.
+5. Then Ctrl-M opens "Mark this place": type a name, click the type button
+   until it shows the right type, add features if you like (comma-separated),
+   and **Post to the map**. The place appears on https://platycore.com/lg/
+   within a second. One post per 5 seconds; posts can't be edited or deleted
+   from the game (ask the owner).
+
+The key can be changed in Options → Controls → Key Binds → "World of 1000
+Wonders". `config/lgmap.json` (in the `.minecraft` folder) has
+`"requireCtrl": true`; set it to `false` to use the key without Ctrl. Keep
+`config/lgmap-signin.json`: it is the mod's identity, and without it the mod
+gets a new id that has to be put on the allow-list again.
+
 ### The landing page's click counters
 
 Each app's card on the landing page shows, small, in its bottom-right
@@ -1161,6 +1191,14 @@ Rules for generating `README.md`:
   1. `What is this?`
   2. `How to contribute?`
   3. `How to see this in action?`
+  4. `How to install the Minecraft mod?`: step-by-step instructions for a
+     player (not a developer) to install the Map Marker mod and start
+     posting places to the map: what to install (Fabric Loader and Fabric
+     API for the right Minecraft version, the mod's jar), where the mods
+     folder is on each OS, how to get onto the allow-list, how to use it
+     (Ctrl-M, the screen), the settings file, and what to keep. Take it from
+     "lg: live places and the Map Marker mod" below, and keep the Minecraft
+     version in it in step with that section.
 - Write for humans visiting the repo: short, friendly and accurate. Take the
   content only from this file. Leave out agent-only details (like the
   regeneration rules).

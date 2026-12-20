@@ -8,13 +8,20 @@ server (and in single-player), and nobody else needs it.
 
 ## For players
 
-1. Install [Fabric Loader](https://fabricmc.net/use/) for Minecraft 26.4.1,
-   and put [Fabric API](https://modrinth.com/mod/fabric-api) (for 26.4.1) and
-   `lgmap-1.0.0.jar` (from the map's owner) into your `.minecraft/mods`.
-2. In the game, press **Ctrl-M**. The first time, it says you're not on the
-   allow-list yet: click **Copy my id** and send the id to the map's owner.
-3. Once you're on the list, Ctrl-M → name, type (click to cycle), features
-   (optional, comma-separated) → **Post to the map**.
+1. Install [Fabric Loader](https://fabricmc.net/use/) for Minecraft 26.4.1
+   (the installer's "Client" tab, version 26.4.1): it adds a Fabric profile
+   to the Minecraft Launcher.
+2. Put [Fabric API](https://modrinth.com/mod/fabric-api) (the file for
+   26.4.1) and `lgmap-<version>.jar` (from the map's owner) into your mods
+   folder: Windows `%APPDATA%\.minecraft\mods`, macOS
+   `~/Library/Application Support/minecraft/mods`, Linux `~/.minecraft/mods`
+   (create it if it's missing).
+3. Start the game with the Fabric profile and press **Ctrl-M**. The first
+   time, it says you're not on the allow-list yet: click **Copy my id** and
+   send the id to the map's owner.
+4. Once you're on the list, Ctrl-M → name, type (click to cycle), features
+   (optional, comma-separated) → **Post to the map**. One post per 5
+   seconds; posts can't be edited or deleted from the game.
 
 The key is in Options → Controls → Key Binds → "World of 1000 Wonders".
 `config/lgmap.json` has `"requireCtrl": true`; set it to `false` to use the
