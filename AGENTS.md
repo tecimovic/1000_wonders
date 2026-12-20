@@ -171,7 +171,13 @@ doc/mbta/           Local copy of the MBTA V3 API and GTFS docs (development
 doc/bkk/            Local copy of BKK's FUTÁR API docs. Start at README.md.
 doc/tfl/            Local copy of TfL's Unified API spec. Start at README.md.
 doc/entur/          Local copy of Entur's Journey Planner GraphQL schema. Start at README.md.
-deploy              Builds everything and uploads dist/ to the server via FTP.
+p                   ./p <args> = src-dev/platy <args>: compiles platy, then runs it.
+src-dev/            "platy", the dev/build/deploy tool, in Go (Cobra): see
+                    "Building and deploying: ./p" below.
+  main.go           The commands (apps, build, deploy) and their flags.
+  apps.go           Which apps there are (discovered, see below), --app.
+  build.go          ./p build: Vite per app, then the "every app built" check.
+  deploy.go         ./p deploy: rules tests + publish, then the FTP upload.
 .github/workflows/build.yml   CI: builds everything on GitHub (see below).
 dist/               Build output (git-ignored): dist/index.html, dist/<app>/...
 ```
@@ -591,7 +597,7 @@ them**: `zw/rules/database.rules.mjs` builds the rules as code, and `npm
 run build:zw-rules` writes `zw/database.rules.json` (never edit the JSON by
 hand). The tests read the numbers from the config too, so after changing
 one, `npm run test:zw-rules` (which regenerates the rules first) and
-`./deploy` (which runs the tests, then publishes) are all it takes.
+`./p deploy` (which runs the tests, then publishes) are all it takes.
 
 **Testing the rules:** `npm run test:zw-rules` starts the Firebase database
 emulator (via `npx firebase-tools@16.0.0`; needs Java), runs
@@ -600,13 +606,13 @@ forged and flooded missiles, rewriting others, seat grabbing, junk, ...),
 and stops it. Run it after every change to the rules or to how `game.js`
 writes data.
 
-**Publishing the rules:** `./deploy` does it. After building, it runs the
+**Publishing the rules:** `./p deploy` (or `./p deploy --app zw`) does it. After building, it runs the
 rules tests, publishes `zw/database.rules.json` to the `zigbee-wars`
 project (`firebase deploy --only database`), and only then uploads the
 site, so new code never meets old rules; any failure stops the deploy
 before the upload. That needs a one-time `npx firebase-tools@16.0.0 login`
 on the deploying machine, with a Google account that can edit the
-project. Without it, run `SKIP_ZW_RULES=1 ./deploy` and paste the rules into
+project. Without it, run `./p deploy --no-firebase-deploy` (or `SKIP_ZW_RULES=1 ./p deploy`) and paste the rules into
 the Firebase console (Realtime Database → Rules → Publish) first.
 
 Note: Firebase's free (Spark) plan allows 100 simultaneous connections for
@@ -856,7 +862,7 @@ without an event, by a man already there, set, reset, deleted, invented,
 pointed at the wrong kind of throw or at someone else's drink) and the level, start and drunkenness math, water included. In dev, `window.__fpDb` is the database
 connection (for scripted tests, e.g. piling throws up to a full fire in
 local mode), and `window.__fpScene` the scene (`menOnScreen()` says where
-each man is on the screen, to click him). `./deploy` runs them and publishes the rules to
+each man is on the screen, to click him). `./p deploy` (or `./p deploy --app fp`) runs them and publishes the rules to
 the project named by `projectId` in `fp/src/firebaseConfig.js` (skipped
 while that's empty), before uploading the site.
 
@@ -888,24 +894,65 @@ The order in the file is the order on the page.
 | `npm install` | Install dependencies (once). |
 | `npm run dev` | One dev server: landing page at `/`, apps at `/lg/`, `/train/`, ... |
 | `npm run dev:lg`, `npm run dev:train`, `npm run dev:billy`, `npm run dev:tommix`, `npm run dev:zw`, `npm run dev:fp` | Dev server for a single app. |
-| `npm run build` | Build the landing page and every app into `dist/`. |
+| `./p build` | Build the landing page and every app into `dist/`, and check that every app in `apps.json` was built. `npm run build` does the same. |
+| `./p build --app fp` | Build only that app into `dist/fp/` (`--app home`: the landing page; repeatable, or `--app fp,zw`). `./p apps` lists the names. |
 | `npm run preview` | Serve the built `dist/` locally, the way the server does. |
 | `npm run build:zw-rules` | Regenerate `zw/database.rules.json` from `zw/rules/database.rules.mjs` and `zw/src/config.js`. |
 | `npm run test:zw-rules` | Regenerate the rules, then test them in the Firebase emulator (needs Java). |
 | `npm run build:fp-rules` | Regenerate `fp/database.rules.json` from `fp/rules/database.rules.mjs`. |
 | `npm run test:fp-rules` | Regenerate the fire pit's rules, then test them in the emulator (port 9001; needs Java). |
-| `./deploy` | Build, test and publish Zigbee Wars' database rules to Firebase, then FTP-upload `dist/` to platycore.com. Needs the `DG_FTP_USERNAME` and `DG_FTP_PASSWORD` environment variables, Java, and a one-time `npx firebase-tools@16.0.0 login` (or `SKIP_ZW_RULES=1` to skip the rules). Then the same for Greg's Virtual Fire Pit's rules and its own project (skipped while `fp/src/firebaseConfig.js` has no `projectId`, or with `SKIP_FP_RULES=1`). Stops before uploading if the tests or the publish fail. |
+| `./p deploy` | Build everything, test and publish the database rules of Zigbee Wars and Greg's Virtual Fire Pit to their Firebase projects, then FTP-upload `dist/` to platycore.com. Stops before uploading if the tests or the publish fail. |
+| `./p deploy --app fp` | The same for that app only: its build, its rules, its folder on the server. |
+| `./p deploy --no-firebase-deploy` | Deploy only the web app: no rules tests, nothing published to Firebase. Combines with `--app`. |
+| `./p deploy --dry-run` | Show what would be built, published and uploaded (the FTP script with the password masked), and do nothing. |
 
-`deploy` walks every folder in `dist/`, so new apps get uploaded without
-changing it.
+### Building and deploying: `./p`
+
+All build and deploy logic lives in **platy**, a Go program with Cobra
+commands in `src-dev/`. `./p` (a tiny shell script at the top of the repo)
+compiles it to `src-dev/platy` (git-ignored; Go's cache makes that quick)
+and runs it with the same arguments, so it needs Go installed. `./p --help`
+and `./p <command> --help` describe everything; Cobra also offers shell
+completion (`./p completion bash`), including the app names for `--app`.
+
+**Apps are discovered, not registered:** `home` is the landing page (the
+root `vite.config.js`, built into the top of `dist/`), and every top-level
+folder with a `vite.config.js` is an app, built into `dist/<folder>/`, with
+its title from `public/apps.json`. An app with a `<app>/firebase.json` has
+Firebase database rules: deploying it runs `npm run test:<app>-rules` and
+publishes `<app>/database.rules.json` to the project named by `projectId` in
+`<app>/src/firebaseConfig.js` (skipped while that's empty).
+
+- `./p build` empties `dist/` and builds every app, then checks that
+  `dist/index.html` and every `uri` in `public/apps.json` has its
+  `index.html` (an app listed there but not built fails). `--app <x>`
+  builds only `<x>`: each app's Vite config empties its own `dist/<x>/`. The
+  root config does *not* empty `dist/` (it would delete every app), so
+  `--app home` first deletes the top-level files and folders of `dist/`
+  that are no app's.
+- `./p deploy` does what the old `deploy` shell script did: build, then
+  for each app with rules, test them and publish them (so new code never
+  meets old rules), then upload with the `ftp` client to
+  `digitalgeyser.com`, folder `website_ac401764`, visiting every folder
+  (ftp's `mput` isn't recursive). With `--app <x>` only `<x>` is built, its
+  rules handled, and only `dist/<x>/` (and its folders) uploaded; `home`
+  uploads the top-level files and the folders that are no app's.
+  It needs the `DG_FTP_USERNAME` and `DG_FTP_PASSWORD` environment
+  variables (it stops at once without them), Java for the rules tests, and a
+  one-time `npx firebase-tools@16.0.0 login`. To skip the rules:
+  `--no-firebase-deploy` (all apps), or `SKIP_<APP>_RULES=1` (one app, e.g.
+  `SKIP_ZW_RULES=1`); then publish them by hand.
+- The rules generators and tests stay npm scripts (`npm run
+  test:zw-rules`, ...), and so do the dev servers (`npm run dev:fp`).
 
 ### CI
 
 `.github/workflows/build.yml` (GitHub Actions, workflow name "Build") runs on
-every push to `main`, on pull requests, and on demand. It runs `npm ci` and
-`npm run build` on Node 22. Then it checks that `dist/index.html` exists and
-that every `uri` in `public/apps.json` has a `dist/<app>/index.html`. A new app
-that's listed in `apps.json` but missing from the `build` script fails CI.
+every push to `main`, on pull requests, and on demand. On Node 22 and the
+Go version in `src-dev/go.mod`, it runs `npm ci`, `go vet` on platy, and
+`./p build`, which checks that `dist/index.html` exists and that every `uri`
+in `public/apps.json` has a `dist/<app>/index.html`. A new app that's listed
+in `apps.json` but has no folder with a `vite.config.js` fails CI.
 
 Status badge for `main`:
 
@@ -922,15 +969,18 @@ Say the new app is called `foo` and should live at `/foo/`:
 2. Create `foo/index.html` with `<div id="app"></div>` and
    `<script type="module" src="./src/main.js"></script>` (relative path!),
    plus `foo/src/main.js` and `foo/src/App.vue`.
-3. In `package.json`, append `&& vite build --config foo/vite.config.js` to
-   the `build` script, and add `"dev:foo": "vite --config foo/vite.config.js"`.
+3. In `package.json`, add `"dev:foo": "vite --config foo/vite.config.js"`.
+   Nothing else to register: `./p build` and `./p deploy` find the folder by
+   its `vite.config.js` (check with `./p apps`). If it gets Firebase
+   database rules, give it a `foo/firebase.json` and a `test:foo-rules` npm
+   script, like `fp`.
 4. Add an icon to `public/` (e.g. `public/foo.svg`) and an entry to
    `public/apps.json` with `"uri": "/foo/"`. The landing page and its redirect
    pick it up from there, so `index.html` needs no changes.
 5. Update the structure section above, then regenerate `README.md`.
 
 Check it with `npm run dev` (open `/foo/` from the landing page) and with
-`npm run build && npm run preview`. CI checks that the app gets built (see
+`./p build && npm run preview`. CI checks that the app gets built (see
 [CI](#ci)).
 
 ## Contributing

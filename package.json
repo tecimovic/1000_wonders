@@ -10,7 +10,7 @@
     "dev:tommix": "vite --config tommix/vite.config.js",
     "dev:zw": "vite --config zw/vite.config.js",
     "dev:fp": "vite --config fp/vite.config.js",
-    "build": "vite build && vite build --config lg/vite.config.js && vite build --config train/vite.config.js && vite build --config billy/vite.config.js && vite build --config tommix/vite.config.js && vite build --config zw/vite.config.js && vite build --config fp/vite.config.js",
+    "build": "./p build",
     "preview": "vite preview",
     "test:zw-rules": "npm run build:zw-rules && npx -y firebase-tools@16.0.0 emulators:exec --config zw/firebase.json --project demo-zw --only database 'node zw/test/rules.test.mjs'",
     "build:zw-rules": "node zw/scripts/build-rules.mjs",

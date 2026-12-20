@@ -93,7 +93,15 @@ Each app lives in its own folder (`lg/`, `train/`, `billy/`, `tommix/`, `zw/`, `
 `index.html` and Vite config. All apps share one `package.json`. The
 landing page builds its menu from `public/apps.json`, so adding an app
 means creating its folder and adding one entry (icon, title, subtitle and
-URI) to that file. [`AGENTS.md`](AGENTS.md) describes the full repo
+URI) to that file.
+
+Building and deploying go through `./p`, a small script that compiles and
+runs **platy**, a Go command-line tool in `src-dev/` (so you'll need Go).
+`./p build` builds everything and `./p build --app fp` builds one app.
+`./p deploy` and `./p deploy --app fp` work the same way and also publish
+an app's Firebase database rules before uploading. Add
+`--no-firebase-deploy` to upload just the web app, or `--dry-run` to see
+what would happen. `./p apps` lists the app names. [`AGENTS.md`](AGENTS.md) describes the full repo
 structure and the exact steps.
 
 Working on the train app? The transit systems it can show are listed in
@@ -131,14 +139,15 @@ included, so leave them alone and play with everything around them.
 Secrets (like the transit API keys) are committed only in encrypted form. The
 password is never in the repo, so ask the owner for it.
 
-Every push to `main` and every pull request is built by GitHub Actions.
+Every push to `main` and every pull request is built by GitHub Actions
+(with `./p build`).
 The badge at the top shows whether `main` currently builds.
 
 # How to see this in action?
 
 The easiest way is the live site: **[http://platycore.com](http://platycore.com)**.
 
-To run it locally (needs Node.js):
+To run it locally (needs Node.js, plus Go for builds):
 
 ```
 npm install
@@ -146,7 +155,7 @@ npm run dev
 ```
 
 Then open the URL that Vite prints. The landing page links to every app.
-To try the production build, run `npm run build && npm run preview`.
+To try the production build, run `./p build && npm run preview`.
 
 ---
 

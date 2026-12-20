@@ -250,11 +250,11 @@ profiles/private windows.
 
 ## 9. Deploying
 
-`./deploy` (repo root): build → `npm run test:zw-rules` → publish rules
+`./p deploy` (or `./p deploy --app zw`, repo root; the tool is in `src-dev/`): build → `npm run test:zw-rules` → publish rules
 (`firebase deploy --only database --config zw/firebase.json --project
 zigbee-wars`) → FTP upload. Any failure stops before the upload, so new code
 never meets old rules. The owner is logged in to firebase-tools on their
-machine. `SKIP_ZW_RULES=1` skips the rules (then paste them in the console
+machine. `--no-firebase-deploy` or `SKIP_ZW_RULES=1` skips the rules (then paste them in the console
 *first*).
 
 Compatibility rule of thumb: **new rules must accept old clients** where
@@ -313,4 +313,4 @@ code wrote `status:'waiting'` → "permission denied" for everyone until deploy.
 5. Update `AGENTS.md` (player-facing behaviour), regenerate `README.md`, and
    this file (engineering). 
 6. Don't commit (the owner does). Tell the owner whether the rules changed and
-   to deploy with plain `./deploy`.
+   to deploy without `--no-firebase-deploy` (`./p deploy --app zw`).

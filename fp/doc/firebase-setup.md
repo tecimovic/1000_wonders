@@ -27,7 +27,7 @@ signed in with the same Google account as for Zigbee Wars:
    `projectId`, `storageBucket`, `messagingSenderId`, `appId`). If the
    snippet has no `databaseURL`, use the URL from step 3. These values are
    public by design: committing them is fine.
-5. **Publish the rules.** `./deploy` does it from now on: it reads `projectId`
+5. **Publish the rules.** `./p deploy` (or `./p deploy --app fp`) does it from now on: it reads `projectId`
    from `fp/src/firebaseConfig.js`, runs the rules tests in the emulator,
    publishes `fp/database.rules.json` to that project, and only then uploads
    the site. The `npx firebase-tools@16.0.0 login` done for Zigbee Wars

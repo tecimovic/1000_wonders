@@ -2,7 +2,7 @@
 // the game (game.js and the components) AND the database rules, which are
 // generated from these values (zw/rules/database.rules.mjs →
 // zw/database.rules.json; `npm run build:zw-rules`, also run by the rules tests
-// and by ./deploy). Change a number here, and only here.
+// and by ./p deploy). Change a number here, and only here.
 
 // ── Missiles ───────────────────────────────────────────────────────────────
 // How many missiles a full magazine holds (and every ship starts with).

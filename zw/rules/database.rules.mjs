@@ -1,6 +1,6 @@
 // The Firebase Realtime Database rules of Zigbee Wars, as code. Generates
 // zw/database.rules.json (never edit that by hand): run `npm run
-// build:zw-rules`. The rules tests and ./deploy run it first, too.
+// build:zw-rules`. The rules tests and ./p deploy run it first, too.
 //
 // Why code: the numbers (magazine size, reload rate, player cap, name
 // lengths, ...) come from zw/src/config.js, the same place the game reads

@@ -7,7 +7,7 @@
 // does the initializing (no Analytics).
 //
 // While apiKey or databaseURL is empty, the pit runs in "local demo mode":
-// the tabs of one browser stand around the same fire. ./deploy also reads
+// the tabs of one browser stand around the same fire. ./p deploy also reads
 // projectId from here to publish the rules (and skips that while it's empty).
 export default {
   apiKey: 'AIzaSyAAyDPnl0AASK7QlV4DP66E6wA6FHDXxC4',
