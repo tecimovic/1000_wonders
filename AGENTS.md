@@ -182,6 +182,7 @@ fp/                 "Greg's Virtual Fire Pit": grumpy men around a fire, online,
     looks.js          The 8 faces, skin/hair/clothes palettes, random looks.
     drinks.js         What's in the booze stack: each drink's kind (can,
                       bottle, shot) and its happy line. Append only.
+    profanity.js      The name filter (isProfane); test/profanity.test.mjs.
     greetings.js      What men say when you click another man ({n} = his
                       name), and the thought when you click yourself. Append only.
     man.js            Paints a man as a 24×48 pixel sprite (front/side/back,
@@ -729,6 +730,23 @@ shirt (solid, plaid, stripes or stained), pants and hat. Your name is
 optional (up to 24 characters; without one you're your face's name) and is
 kept in the `fpName` cookie (`Path=/fp/`, one year).
 
+**Profanity filter** (`fp/src/profanity.js`, the owner's wish: rude names
+look crappy): the join card refuses a rude name ("Greg runs a family
+backyard. Pick a name your mother could read out loud."), and `watchMen`
+shows any man whose rude name got in anyway (an old record, the console)
+under his face's name, so nobody sees it; the database keeps what was
+written. `isProfane` undoes the usual tricks (numbers and symbols for
+letters, spaces and dots between letters, stretched letters, accents,
+camelCase) and has two lists: words caught anywhere, even inside other
+words, and short words caught only on their own, because they hide in
+innocent names (Cassidy, Dickens, Hancock, Grape, Canal, Cucumber), plus a
+few innocent words removed first (Scunthorpe, Shiitake). English, a little
+Hungarian, Balkan, German, Spanish, Italian and French. Not in the rules:
+they can't undo the spelling tricks, and a name only matters where it's
+shown. To add a word, add it to a list and a name to
+`fp/test/profanity.test.mjs` (`node fp/test/profanity.test.mjs`: names it
+must stop and names it must leave alone).
+
 The men can join, **move around** (arrows or WASD, or click/tap the ground
 to walk there; nobody walks into the fire, they go around the stone ring;
 standing still, a man turns to stare into the fire), **feed the fire** with
@@ -971,7 +989,15 @@ mod claims it (Firebase can't verify a Minecraft account). `./p lg mod build`
 writes `lgmap-firebase.json` (apiKey + databaseURL from
 `lg/src/firebaseConfig.js`; git-ignored) into the jar's resources, finds a
 Java 25+ (JAVA_HOME, else the `java` on the PATH) and runs Gradle; `./p lg mod
-install [--dir]` also copies it into `.minecraft/mods`. The REST client was
+install [--dir]` also copies it into `.minecraft/mods`. **Published with
+the map:** `./p deploy` with lg (all apps, or `--app lg`) builds the mod and
+puts it into `dist/lg/lgmap.jar` before the upload, so it's at
+https://platycore.com/lg/lgmap.jar (a fixed name: the link never changes,
+and each deploy replaces it). The map's top bar has a "⛏ Mod" download
+button for it, shown once `lg/src/firebaseConfig.js` is filled in. That
+needs Java 25+ on the deploying machine; `--no-mod` skips it (the server
+keeps the jar it has, since uploads never delete). `./p build` doesn't build
+the mod, so CI needs no Java. The REST client was
 tested against the auth + database emulators (sign-in, allow check, post,
 cooldown refusal, refresh after a restart, offline); the screen itself has
 only been compiled, never run in the game.
@@ -983,9 +1009,9 @@ Minecraft server, and other players need nothing:
    installer (https://fabricmc.net/use/, "Client", pick 26.4.1). It adds a
    "fabric-loader-…-26.4.1" profile to the Minecraft Launcher.
 2. Download **Fabric API** for 26.4.1 (https://modrinth.com/mod/fabric-api,
-   the file for 26.4.1) and get the mod's jar, `lgmap-<version>.jar`, from
-   the map's owner (who builds it with `./p lg mod build`; on the owner's own
-   machine `./p lg mod install` does steps 2–3 for the mod).
+   the file for 26.4.1) and the mod: **https://platycore.com/lg/lgmap.jar**
+   (also the "⛏ Mod" button in the map's top bar). On the owner's own
+   machine `./p lg mod install` does steps 2–3 for the mod.
 3. Put both jars into the **mods folder** (create it if it's missing):
    Windows `%APPDATA%\.minecraft\mods`, macOS
    `~/Library/Application Support/minecraft/mods`, Linux
@@ -1079,9 +1105,10 @@ The order in the file is the order on the page.
 | `./p lg download` / `./p lg upload` | The map's places: database → `lg/places.json` (the backup), and back on top of the database. `--dry-run` says what would change. |
 | `./p lg allow list` / `add <uid> <name>` / `remove <uid>` | The map's allow-list: who may post places from the game. |
 | `./p lg mod build` / `./p lg mod install [--dir <mods>]` | Build the Map Marker mod (`lg/mod/`, needs Java 25+), and copy it into `.minecraft/mods`. |
-| `./p deploy` | Build everything, test and publish the database rules of Zigbee Wars, Greg's Virtual Fire Pit, the map (plus its places.json the very first time) and the landing page's click counters to their Firebase projects, then FTP-upload `dist/` to platycore.com. Stops before uploading if the tests or the publish fail. |
+| `./p deploy` | Build everything, test and publish the database rules of Zigbee Wars, Greg's Virtual Fire Pit, the map (plus its places.json the very first time, and the Map Marker mod as `/lg/lgmap.jar`) and the landing page's click counters to their Firebase projects, then FTP-upload `dist/` to platycore.com. Stops before uploading if the tests or the publish fail. |
 | `./p deploy --app fp` | The same for that app only: its build, its rules, its folder on the server. |
 | `./p deploy --no-firebase-deploy` | Deploy only the web app: no rules tests, no rules or data published to Firebase. Combines with `--app`. |
+| `./p deploy --no-mod` | With lg: don't rebuild the Map Marker mod (the server keeps its `/lg/lgmap.jar`). |
 | `./p deploy --dry-run` | Show what would be built, published and uploaded (the FTP script with the password masked), and do nothing. |
 
 ### Building and deploying: `./p`

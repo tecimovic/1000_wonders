@@ -19,7 +19,12 @@ const (
 type deployOptions struct {
 	noFirebase bool
 	dryRun     bool
+	noMod      bool
 }
+
+// The Map Marker mod is published with lg, at /lg/lgmap.jar (a stable name,
+// so the link never changes and a new copy replaces the old one).
+const modJarName = "lgmap.jar"
 
 // deploy: build, then test and publish each app's database rules, and only
 // then upload, so new code never meets old rules. Any failure stops it
@@ -38,6 +43,13 @@ func deploy(repo string, sel Selection, opt deployOptions) error {
 		fmt.Println("First build.")
 		if err := build(repo, sel); err != nil {
 			return fmt.Errorf("%w: nothing deployed", err)
+		}
+	}
+	for _, a := range sel.Apps {
+		if a.Name == "lg" {
+			if err := publishMod(repo, opt); err != nil {
+				return err
+			}
 		}
 	}
 	for _, a := range sel.Apps {
@@ -241,4 +253,32 @@ func uniqueSorted(in []string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// publishMod builds the Map Marker mod and puts it into dist/lg/, so the
+// upload publishes it at /lg/lgmap.jar. With --no-mod the server keeps the
+// copy it has (the upload never deletes files).
+func publishMod(repo string, opt deployOptions) error {
+	if opt.noMod {
+		fmt.Println("--no-mod: not rebuilding the Map Marker mod (the server keeps its /lg/" + modJarName + ").")
+		return nil
+	}
+	if opt.dryRun {
+		fmt.Println("Would build the Map Marker mod (./p lg mod build) and publish it as /lg/" + modJarName + ".")
+		return nil
+	}
+	jar, err := buildMod(repo)
+	if err != nil {
+		return fmt.Errorf("%w (nothing uploaded; --no-mod skips the mod)", err)
+	}
+	data, err := os.ReadFile(jar)
+	if err != nil {
+		return err
+	}
+	dst := filepath.Join(repo, "dist", "lg", modJarName)
+	if err := os.WriteFile(dst, data, 0o644); err != nil {
+		return err
+	}
+	fmt.Printf("The Map Marker mod goes up as /lg/%s (%d KB).\n", modJarName, len(data)/1024)
+	return nil
 }

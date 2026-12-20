@@ -12,7 +12,7 @@ server (and in single-player), and nobody else needs it.
    (the installer's "Client" tab, version 26.4.1): it adds a Fabric profile
    to the Minecraft Launcher.
 2. Put [Fabric API](https://modrinth.com/mod/fabric-api) (the file for
-   26.4.1) and `lgmap-<version>.jar` (from the map's owner) into your mods
+   26.4.1) and the mod, https://platycore.com/lg/lgmap.jar (the "⛏ Mod" button on the map), into your mods
    folder: Windows `%APPDATA%\.minecraft\mods`, macOS
    `~/Library/Application Support/minecraft/mods`, Linux `~/.minecraft/mods`
    (create it if it's missing).
@@ -30,7 +30,8 @@ key without Ctrl. Your sign-in (and with it your id on the allow-list) is in
 
 ## For the owner
 
-`./p lg mod build` builds `lg/mod/build/libs/lgmap-<version>.jar`, with the
+`./p deploy --app lg` publishes it at https://platycore.com/lg/lgmap.jar
+(`--no-mod` skips that). `./p lg mod build` builds `lg/mod/build/libs/lgmap-<version>.jar`, with the
 lg-world Firebase config from `lg/src/firebaseConfig.js` baked in (needs
 Java 25+; the first build downloads Minecraft). `./p lg mod install` also copies
 it into your own mods folder. `./p lg allow add <id> <name>` lets someone post.

@@ -45,6 +45,7 @@ import {
 } from './config.js'
 import { FACES, isLook } from './looks.js'
 import { DRINKS } from './drinks.js'
+import { isProfane } from './profanity.js'
 
 export * from './config.js'
 export { DRINKS } from './drinks.js'
@@ -78,7 +79,9 @@ export function watchMen(db, cb) {
     const men = new Map()
     for (const [uid, m] of Object.entries(all || {})) {
       if (men.size >= MAX_SHOWN) break
-      if (isMan(m) && !isStale(db, m)) men.set(uid, m)
+      // A name that got past the join card's filter (an old record, the
+      // console) is shown as his face's name.
+      if (isMan(m) && !isStale(db, m)) men.set(uid, isProfane(m.name) ? { ...m, name: FACES[m.look.face].name } : m)
     }
     cb(men, all || {})
   })

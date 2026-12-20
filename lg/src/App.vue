@@ -3,6 +3,7 @@ import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import WorldMap from './components/WorldMap.vue'
 import ConstitutionOverlay from './components/ConstitutionOverlay.vue'
 import { livePlaces } from './livePlaces.js'
+import firebaseConfig from './firebaseConfig.js'
 
 // The places: live from the lg-world database (posted from the game with the
 // Map Marker mod, lg/mod/), or lg/places.json until that's set up.
@@ -43,6 +44,9 @@ const highlightPanelOpen = ref(true)
 // The app's own folder ('/lg/'), from the path (BASE_URL is '/' under `npm run dev`).
 const BASE = window.location.pathname.replace(/constitution\/?$/, '').replace(/[^/]*$/, '')
 const CONSTITUTION_URL = BASE + 'constitution/'
+// The Map Marker mod (lg/mod/), published by ./p deploy next to the map;
+// offered only once the map has its database (the mod posts there).
+const MOD_URL = firebaseConfig.apiKey && firebaseConfig.databaseURL ? BASE + 'lgmap.jar' : null
 const isConstitutionPath = () => /\/constitution\/?$/.test(window.location.pathname)
 
 const showConstitution = ref(isConstitutionPath())
@@ -106,6 +110,13 @@ watch(selectedCoords, (val) => {
       </span>
       <span v-else class="selected-coords selected-coords--empty"></span>
       <div class="site-title-block">
+        <a
+          v-if="MOD_URL"
+          :href="MOD_URL"
+          class="constitution-link"
+          download="lgmap.jar"
+          title="The Map Marker mod: a Fabric client mod for Minecraft Java 26.4.1. Ctrl-M in the game posts the place you stand on to this map. Install: Fabric Loader + Fabric API for 26.4.1, put this jar into .minecraft/mods; posting needs the owner's OK (Ctrl-M → Copy my id)."
+        >⛏ Mod</a>
         <a
           :href="CONSTITUTION_URL"
           class="constitution-link"

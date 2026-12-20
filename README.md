@@ -70,7 +70,8 @@ Vue 3 apps:
   A crackling fire burns in the middle of a suburban backyard at night
   (fence, flamingos, a garden gnome, the neighbor's TV flickering), seen through a
   fixed 80's-style 3-D camera. Join it as a cartoonish, middle-aged, bearded,
-  unkempt and miserable man (pick one of 8 faces; the clothes are random),
+  unkempt and miserable man (pick one of 8 faces; the clothes are random;
+  rude names are refused, since Greg runs a family backyard),
   and shuffle around the fire with the arrow keys or a click. The fire
   starts out dead (its level goes from 0 to 1000, and it loses one level a
   minute), so keep it going: click the stack of cardboard boxes, and your
@@ -185,7 +186,9 @@ Minecraft server, and the other players don't need it.
    ("fabric-loader-…-26.4.1") to the Minecraft Launcher.
 2. **Get two jars:** **Fabric API** for 26.4.1 from
    [Modrinth](https://modrinth.com/mod/fabric-api) (pick the file for
-   26.4.1), and the mod itself, `lgmap-<version>.jar`, from the map's owner.
+   26.4.1), and the mod itself:
+   **[platycore.com/lg/lgmap.jar](http://platycore.com/lg/lgmap.jar)** (or
+   the "⛏ Mod" button on the map).
 3. **Put both into your mods folder** (create it if it isn't there):
    - Windows: `%APPDATA%\.minecraft\mods`
    - macOS: `~/Library/Application Support/minecraft/mods`
@@ -209,9 +212,9 @@ Good to know:
 - **Keep `config/lgmap-signin.json`.** It's the mod's identity: lose it, and
   you get a new id that has to be put on the allow-list again.
 
-For the map's owner: `./p lg mod build` builds the jar (and `./p lg mod
-install` puts it straight into your own mods folder), and `./p lg allow add
-<id> <name>` lets someone post. More in [`lg/mod/README.md`](lg/mod/README.md).
+For the map's owner: `./p deploy --app lg` builds the mod and publishes
+it at that link, `./p lg mod install` puts it straight into your own mods
+folder, and `./p lg allow add <id> <name>` lets someone post. More in [`lg/mod/README.md`](lg/mod/README.md).
 
 ---
 

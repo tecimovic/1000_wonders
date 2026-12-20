@@ -10,6 +10,7 @@ import { FACES, randomLook, randomFace, randomClothes } from './looks.js'
 import { createScene } from './scene.js'
 import * as audio from './audio.js'
 import { loadName, saveName } from './playerName.js'
+import { isProfane } from './profanity.js'
 import ManPortrait from './components/ManPortrait.vue'
 import ChristmasOverlay from './components/ChristmasOverlay.vue'
 
@@ -75,8 +76,12 @@ async function sitDown() {
   joining.value = true
   error.value = ''
   try {
-    startSound()
     const n = cleanName(name.value)
+    if (isProfane(n)) {
+      error.value = "Greg runs a family backyard. Pick a name your mother could read out loud."
+      return
+    }
+    startSound()
     saveName(n)
     sweepGhosts(db.value, lastAll)
     sweepFire(db.value, lastFire)
