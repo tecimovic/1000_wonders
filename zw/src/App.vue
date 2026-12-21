@@ -45,6 +45,7 @@
           autocomplete="nickname"
           @change="saveName"
         />
+        <p v-if="nameError" class="error" role="alert">{{ nameError }}</p>
       </form>
       <section class="lobby">
         <h2>Public ethers you can join</h2>
@@ -52,9 +53,9 @@
         <ul v-else>
           <li v-for="g in lobby" :key="g.id">
             <span class="room">
-              <strong>{{ g.name || 'Ether ?' }}</strong>
+              <strong>{{ shownName(g.name, 'Ether ?') }}</strong>
               <small>
-                {{ g.hostName || 'Someone' }} · {{ g.count ?? 1 }}/{{ MAX_PLAYERS }} nodes ·
+                {{ shownName(g.hostName) }} · {{ g.count ?? 1 }}/{{ MAX_PLAYERS }} nodes ·
                 {{
                   g.count === 0 ? 'empty'
                   : g.status === 'over' ? 'winner awaits challengers'
@@ -82,9 +83,10 @@
         <div class="actions">
           <form class="public" @submit.prevent="newGame('public')">
             <input
+              v-if="admin"
               v-model="roomName"
               :maxlength="NAME_MAX"
-              :placeholder="`Name it (or it's ${defaultName})`"
+              :placeholder="`Name it, god (or it's ${defaultName})`"
               aria-label="Name of your public ether"
             />
             <button :disabled="busy">New public ether</button>
@@ -93,8 +95,9 @@
         </div>
         <p class="hint">
           Every ether is its own little universe: its missiles never leak into other ethers.
-          A public ether is listed in the lobby above, under the name you give it, and anyone
-          can join it, even mid-battle. A private ether gives you a link to send to your friends.
+          A public ether is listed in the lobby above as the next free “Ether N” (next up:
+          {{ defaultName }}; only the etherverse administration gets to pick fancier names), and
+          anyone can join it, even mid-battle. A private ether gives you a link to send to your friends.
           Either kind vanishes when its last player leaves, unless you keep it around forever
           (then only the etherverse administration can delete it).
         </p>
@@ -151,10 +154,11 @@ import AdminView from './components/AdminView.vue'
 import ChristmasOverlay from './components/ChristmasOverlay.vue'
 import { connect } from './net/connect.js'
 import {
-  createGame, defaultRoomName, defaultPlayerName, NAME_MAX, PLAYER_NAME_MAX, MAX_PLAYERS, FIRST_CHANNEL, LAST_CHANNEL
+  createGame, defaultRoomName, defaultPlayerName, shownName, NAME_MAX, PLAYER_NAME_MAX, MAX_PLAYERS, FIRST_CHANNEL, LAST_CHANNEL
 } from './game.js'
 import { loadPlayerName, savePlayerName } from './playerName.js'
-import { STATS } from './admin.js'
+import { STATS, isAdmin } from './admin.js'
+import { isProfane, rejection } from './profanity.js'
 
 // The app's own path (e.g. '/zw/'), from where the page was opened. Not
 // import.meta.env.BASE_URL: under the shared `npm run dev` server that is '/'.
@@ -203,9 +207,13 @@ const defaultName = computed(() => defaultRoomName(lobbyRaw.value))
 const now = ref(Date.now())
 
 // Player name: the chosen one (cookie), or "Player N" assigned for this visit.
-const nameInput = ref(loadPlayerName())
+// A rude name is refused (profanity.js); one in an old cookie is forgotten.
+const savedName = ref(isProfane(loadPlayerName()) ? '' : loadPlayerName())
+const nameInput = ref(savedName.value)
+const nameError = ref('')
 const assignedName = ref('')
-const playerName = computed(() => nameInput.value.trim() || assignedName.value)
+const playerName = computed(() => savedName.value || assignedName.value)
+const admin = ref(false) // logged in as the etherverse administration: may name ethers
 let stopOnline = null
 
 function announce() {
@@ -213,9 +221,19 @@ function announce() {
   stopOnline = db.value.whileConnected(`online/${db.value.uid}`, { name: playerName.value })
 }
 function saveName() {
-  nameInput.value = nameInput.value.trim().slice(0, PLAYER_NAME_MAX)
-  savePlayerName(nameInput.value, BASE)
+  const name = nameInput.value.trim().slice(0, PLAYER_NAME_MAX)
+  if (isProfane(name)) {
+    nameError.value = rejection()
+    nameInput.value = savedName.value
+    return
+  }
+  nameError.value = ''
+  nameInput.value = savedName.value = name
+  savePlayerName(name, BASE)
   announce()
+}
+async function checkAdmin() {
+  admin.value = db.value ? await isAdmin(db.value) : false
 }
 
 function readAdmin() {
@@ -251,13 +269,15 @@ function goMenu() {
   history.pushState({}, '', BASE)
   gameId.value = null
   adminOpen.value = false
+  checkAdmin()
 }
 
 async function newGame(visibility) {
   busy.value = true
   menuError.value = ''
   try {
-    const name = roomName.value.trim().slice(0, NAME_MAX) || defaultName.value
+    // Only the etherverse administration names ethers; everyone else gets "Ether N".
+    const name = (admin.value && roomName.value.trim().slice(0, NAME_MAX)) || defaultName.value
     openGame(await createGame(db.value, visibility, visibility === 'public' ? name : null, playerName.value, keep.value))
     if (visibility === 'public') roomName.value = ''
   } catch (e) {
@@ -270,6 +290,7 @@ async function newGame(visibility) {
 const onPop = () => {
   gameId.value = readGameId()
   adminOpen.value = readAdmin()
+  checkAdmin()
 }
 let stopLobby = null
 let stopStats = null
@@ -286,6 +307,7 @@ onMounted(async () => {
     db.value = conn
     if (import.meta.env.DEV) window.__swDb = conn // for scripted tests in dev only
     announce()
+    checkAdmin()
     stopLobby = db.value.watch('lobby', (v) => (lobbyRaw.value = v))
     stopStats = db.value.watch('zigbeeWarsAdmin/stats', (v) => (stats.value = v))
   } catch (e) {
@@ -429,6 +451,7 @@ h2 { font-family: var(--heading); letter-spacing: 0.04em; }
   background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
 }
 .you input:focus { outline: none; border-color: var(--red); }
+.you .error { flex-basis: 100%; margin: 0; font-weight: 600; }
 .tag { font-size: 1.05rem; max-width: 34rem; margin: 0 auto 1rem; color: var(--dim); }
 .lifetime { display: flex; gap: 0.5rem; justify-content: center; flex-wrap: wrap; margin: 0 auto 0.9rem; }
 .lifetime label {

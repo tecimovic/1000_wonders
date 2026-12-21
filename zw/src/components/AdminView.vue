@@ -42,7 +42,10 @@
             <td>{{ e.count }}<template v-if="e.count"> ({{ e.alive }} alive)</template></td>
             <td>{{ e.status }}</td>
             <td>{{ e.createdAt ? ago(e.createdAt) : '?' }}</td>
-            <td><button class="small" :disabled="busy" @click="nuke(e)">Delete</button></td>
+            <td class="acts">
+              <button class="small ghost" :disabled="busy || !e.canRename" @click="rename(e)">Rename</button>
+              <button class="small" :disabled="busy" @click="nuke(e)">Delete</button>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -67,8 +70,8 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { isAdmin, adminLogin, adminLogout, nukeEther, wipeEtherverse, resetStats, STATS } from '../admin.js'
-import { flatten, playerList } from '../game.js'
+import { isAdmin, adminLogin, adminLogout, nukeEther, renameEther, wipeEtherverse, resetStats, STATS } from '../admin.js'
+import { flatten, playerList, NAME_MAX } from '../game.js'
 
 const props = defineProps({ db: { type: Object, required: true }, base: { type: String, required: true } })
 const emit = defineEmits(['close'])
@@ -88,13 +91,14 @@ const ethers = computed(() =>
   Object.entries(games.value || {})
     .map(([id, raw]) => {
       const g = flatten(raw)
-      if (!g) return { id, name: '(broken leftovers)', visibility: '?', count: 0, alive: 0, status: '?' }
+      if (!g) return { id, name: '(broken leftovers)', visibility: '?', count: 0, alive: 0, status: '?', canRename: false }
       const players = playerList(g)
       return {
         id,
         name: g.name || (g.visibility === 'private' ? 'Private ether' : 'Unnamed ether'),
         hostName: g.hostName,
         visibility: g.visibility,
+        canRename: true,
         keep: Boolean(g.keep),
         createdAt: g.createdAt,
         count: players.length,
@@ -171,6 +175,13 @@ function nuke(e) {
   act(() => nukeEther(props.db, e.id))
 }
 
+// Only the etherverse administration names ethers (players get "Ether N").
+function rename(e) {
+  const name = prompt(`New name for "${e.name}" (up to ${NAME_MAX} characters):`, e.name)?.trim().slice(0, NAME_MAX)
+  if (!name || name === e.name) return
+  act(() => renameEther(props.db, e.id, name))
+}
+
 function wipe() {
   if (!confirm('Wipe the whole etherverse? Every ether goes, and there is no undo.')) return
   act(() => wipeEtherverse(props.db))
@@ -206,6 +217,8 @@ th { font: 700 0.85rem var(--heading); letter-spacing: 0.12em; text-transform: u
 td.name { display: flex; flex-direction: column; overflow-wrap: anywhere; }
 td.name small { color: var(--dim); }
 .life { display: block; color: var(--dim); }
+td.acts { white-space: nowrap; }
+td.acts button + button { margin-left: 0.4rem; }
 button.small { padding: 0.35rem 0.7rem; font-size: 0.85rem; }
 .empty { color: var(--dim); font-style: italic; margin: 2rem 0; }
 .counters { margin: 2.5rem auto 0; max-width: 40rem; }

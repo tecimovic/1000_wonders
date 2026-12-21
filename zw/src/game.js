@@ -6,7 +6,9 @@
 // (zw/database.rules.json) can check who may write what:
 //
 //   games/<id>/meta     { visibility: 'public'|'private', name, host: uid, hostName,
-//                       createdAt, keep }   written once, by the creator. keep: true =
+//                       createdAt, keep }   written once, by the creator. name: "Ether N"
+//                       (ETHER_NAME_PATTERN) unless an admin writes it; only an admin
+//                       may rename an ether later (meta/name + lobby/<id>/name). keep: true =
 //                       "keep it around forever" (until an admin deletes it); otherwise
 //                       the ether is deleted when the last player still online leaves
 //                       or disconnects (players who closed their tab don't count)
@@ -27,6 +29,7 @@
 //                       at server time t: the rules check it against the refill
 //                       rate, and allow exactly one missile per write
 //   lobby/<id>          { name, hostName, host, createdAt, count, status, keep }
+//                       name: always the ether's meta/name (rules check it)
 //   ships/<id>/<uid>    slot number             only its owner can read it
 //   online/<uid>        { name }                 who is on the site now ("Player N")
 //   zigbeeWarsAdmin/stats/<ethers|kills|missiles>  { n, g, k }   etherverse statistics:
@@ -53,6 +56,7 @@
 // live in config.js, which the database rules are generated from too.
 // Re-exported here, so the components get everything game-related from one
 // module.
+import { isProfane } from './profanity.js'
 import {
   MISSILE_HIDDEN_MS, MISSILE_WARNING_MS, MAX_PLAYERS, FIRST_CHANNEL, LAST_CHANNEL, KILL_FEED_KEEP_MS
 } from './config.js'
@@ -82,6 +86,11 @@ function firstFree(prefix, names) {
 // Default name of a public ether: "Ether N", N not used in the lobby now.
 export const defaultRoomName = (lobby) =>
   firstFree('Ether', Object.values(lobby || {}).map((g) => g.name))
+
+// A name as shown on screen: a rude one that got past the menu's filter (an
+// old record, the console) shows up as REDACTED instead.
+export const REDACTED = 'Redacted node'
+export const shownName = (name, fallback = 'Someone') => (!name ? fallback : isProfane(name) ? REDACTED : name)
 
 // Default player name: "Player N", N not used by anyone online right now.
 export const defaultPlayerName = (online) =>

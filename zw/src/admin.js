@@ -89,6 +89,14 @@ export function nukeEther(db, id) {
   return db.update(etherRemoval(id))
 }
 
+// Names (or renames) an ether, any name the admin likes; the lobby entry,
+// if it has one, follows.
+export async function renameEther(db, id, name) {
+  const updates = { [`games/${id}/meta/name`]: name }
+  if (await db.get(`lobby/${id}`)) updates[`lobby/${id}/name`] = name
+  return db.update(updates)
+}
+
 // Sets the etherverse statistics back to zero.
 export function resetStats(db) {
   return db.update(Object.fromEntries(STATS.map((s) => [`zigbeeWarsAdmin/stats/${s.key}`, { n: 0 }])))

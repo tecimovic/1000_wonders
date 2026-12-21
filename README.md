@@ -51,8 +51,9 @@ Vue 3 apps:
   a swirling background and a pinball table that plays itself until you grab
   the flippers (`Z` / `M`). Try "Smash the mirror".
 - **[/zw/](http://platycore.com/zw/)**: *Zigbee Wars 2.0*, a rerun of an old embedded-platform game as an online battle for
-  1 to 32 players per ether (no waiting room: sit in your new ether alone until company arrives). Pick a name (or be "Player N"), then open a public ether (a
-  separate battlefield: give it a name, and anyone can join from the lobby, even mid-battle) or a
+  1 to 32 players per ether (no waiting room: sit in your new ether alone until company arrives). Pick a name (or be "Player N"; rude and hurtful names get
+  bounced with a quip), then open a public ether (a separate battlefield, called "Ether 1", "Ether 2", ...:
+  only the etherverse gods name ethers, and anyone can join from the lobby, even mid-battle) or a
   private one (send the link to your friends). Everybody flies a rocket-ship
   along the channels 11 to 26: move left and right, and fire a missile on
   the channel you're on, and it heads for *every* other player on that

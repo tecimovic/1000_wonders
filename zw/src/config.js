@@ -32,6 +32,10 @@ export const LAST_CHANNEL = 26
 
 // ── Names ──────────────────────────────────────────────────────────────────
 export const NAME_MAX = 40 // ether names
+// What a player may call an ether: "Ether N", nothing else (players don't get
+// to pick names: no rude ether names in the lobby). Only the etherverse
+// administration may name or rename an ether freely. Checked by the rules too.
+export const ETHER_NAME_PATTERN = '^Ether [1-9][0-9]*$'
 export const PLAYER_NAME_MAX = 24
 
 // ── Administration ─────────────────────────────────────────────────────────

@@ -13,7 +13,7 @@
 
 import {
   MAX_MISSILE, MISSILE_RELOAD_RATE, RELOAD_SLACK, MAX_PLAYERS, FIRST_CHANNEL, LAST_CHANNEL,
-  NAME_MAX, PLAYER_NAME_MAX, ADMIN_MS, KILL_FEED_KEEP_MS
+  NAME_MAX, PLAYER_NAME_MAX, ADMIN_MS, KILL_FEED_KEEP_MS, ETHER_NAME_PATTERN
 } from '../src/config.js'
 
 const SEATS = Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1)
@@ -69,6 +69,11 @@ const tidyGone = (up) =>
 // Seat numbers as a regex: /^(1|2|...|32)$/.
 const seatKey = `/^(${SEATS.join('|')})$/`
 
+// An ether's name: "Ether N", unless an admin writes it (see config.js).
+const etherName = `${str(1, NAME_MAX)} && (newData.val().matches(/${ETHER_NAME_PATTERN}/) || (${isAdmin}))`
+// An admin renames an ether that exists.
+const adminRenames = (meta) => `${signedIn} && ${isAdmin} && ${meta}.exists() && newData.exists()`
+
 // ── The rules ──────────────────────────────────────────────────────────────
 export function buildRules() {
   // Statistics: n goes up by exactly 1, in the same write as the event, and
@@ -98,7 +103,7 @@ export function buildRules() {
             '.write': `${signedIn} && !data.exists() && newData.child('host').val() === auth.uid`,
             '.validate': "newData.hasChildren(['visibility', 'host', 'hostName', 'createdAt'])",
             visibility: { '.validate': "newData.val() === 'public' || newData.val() === 'private'" },
-            name: { '.validate': str(1, NAME_MAX) },
+            name: { '.write': adminRenames('data.parent()'), '.validate': etherName },
             host: { '.validate': 'newData.val() === auth.uid' },
             hostName: { '.validate': str(1, PLAYER_NAME_MAX) },
             createdAt: { '.validate': 'newData.isNumber()' },
@@ -234,7 +239,11 @@ export function buildRules() {
             etherGone
           ),
           '.validate': "newData.hasChildren(['name', 'hostName', 'host', 'createdAt', 'count', 'status'])",
-          name: { '.validate': str(1, NAME_MAX) },
+          // Always the ether's own name (so only an admin can choose one).
+          name: {
+            '.write': adminRenames('data.parent()'),
+            '.validate': `${str(1, NAME_MAX)} && newData.val() === newData.parent().parent().parent().child('games').child($g).child('meta').child('name').val()`
+          },
           hostName: { '.validate': str(1, PLAYER_NAME_MAX) },
           host: { '.validate': shortStr(128) },
           createdAt: { '.validate': 'newData.isNumber()' },

@@ -2,7 +2,7 @@
 // against the Firebase Realtime Database emulator. Run: npm run test:zw-rules
 // (it starts the emulator, runs this, and stops it; needs Java).
 import { connectFirebase } from '../src/net/firebaseDb.js'
-import { adminRecord, adminLogin, isAdmin, nukeEther, wipeEtherverse, resetStats } from '../src/admin.js'
+import { adminRecord, adminLogin, isAdmin, nukeEther, renameEther, wipeEtherverse, resetStats } from '../src/admin.js'
 import {
   MAX_MISSILE, MISSILE_RELOAD_RATE,
   createGame, enterGame, leaveGame, respawn, firstBlood, etherRemoval, lastOneOut, ensureShip, fire, die, flatten, MAX_PLAYERS, CONGESTION
@@ -123,6 +123,11 @@ await denied('Bob reads Alice\'s ship position', () => bob.get(`ships/${g}/alice
 await denied('Bob puts his ship on channel 42', () => bob.update({ [`ships/${g}/bob`]: 42 }))
 await denied('an outsider forges a lobby entry', () =>
   mallory.update({ [`lobby/${g}`]: { name: 'Free stuff', hostName: 'x', host: 'x', createdAt: 1, count: 1, status: 'playing' } }))
+await denied('Mallory opens a public ether with a rude name', () => createGame(mallory, 'public', 'Bob is a loser', 'Mallory'))
+await denied('Mallory opens one called "Ether 1 sucks"', () => createGame(mallory, 'public', 'Ether 1 sucks', 'Mallory'))
+await denied('Alice renames her own ether', () => alice.update({ [`games/${g}/meta/name`]: 'Ether 99' }))
+await denied('Alice gives the lobby entry a name of her own', () => alice.update({ [`lobby/${g}/name`]: 'Free stuff' }))
+await denied('Alice lists her ether as "Ether 2"', () => alice.update({ [`lobby/${g}/name`]: 'Ether 2' }))
 await denied('an outsider deletes the lobby entry', () => mallory.update({ [`lobby/${g}`]: null }))
 await allowed('Bob renames himself (his own entry)', () => bob.update({ [`games/${g}/players/bob/name`]: 'Bobby' }))
 await allowed('Bob goes offline and back online', async () => {
@@ -174,7 +179,7 @@ try {
 }
 
 console.log('Solo ethers')
-const s1 = await createGame(alice, 'public', 'Solo', 'Alice')
+const s1 = await createGame(alice, 'public', 'Ether 2', 'Alice')
 check(flatten(await alice.get(`games/${s1}`)).status === 'playing', 'a new ether is on right away')
 await allowed('Alice fires, all alone', () => fire(alice, s1, 15, MAX_MISSILE - 1))
 await enterGame(bob, s1, 'Bob')
@@ -195,7 +200,7 @@ await denied('an ether created in the old "waiting" state', () => {
 
 console.log('Forever ethers: finished battles reopen, the dead fly again, ghosts go')
 const [lily, mike, nina, oscar] = await Promise.all(['lily', 'mike', 'nina', 'oscar'].map(as))
-const fe = await createGame(lily, 'public', 'Forever arena', 'Lily', true)
+const fe = await createGame(lily, 'public', 'Ether 3', 'Lily', true)
 await enterGame(mike, fe, 'Mike')
 await ensureShip(mike, fe)
 await fire(mike, fe, 12, MAX_MISSILE - 1)
@@ -226,7 +231,7 @@ await allowed('a player prunes a 2-hour-old kill', () => nina.update({ [`games/$
 
 console.log('Ether lifetime')
 const [frank, gina, hank, ivy] = await Promise.all(['frank', 'gina', 'hank', 'ivy'].map(as))
-const a1 = await createGame(frank, 'public', 'Auto', 'Frank')
+const a1 = await createGame(frank, 'public', 'Ether 4', 'Frank')
 await enterGame(gina, a1, 'Gina')
 await denied('Gina deletes the ether while Frank is online', () => gina.update(etherRemoval(a1)))
 await denied('an outsider deletes an ether', () => mallory.update(etherRemoval(a1)))
@@ -246,14 +251,14 @@ await sleep(300)
 await hank.close()
 await sleep(500)
 check((await owner(`games/${a2}/meta`)) !== null, 'a stale disconnect handler can\'t delete an ether someone is still in')
-const k1 = await createGame(ivy, 'public', 'Forever', 'Ivy', true)
+const k1 = await createGame(ivy, 'public', 'Ether 5', 'Ivy', true)
 await leaveGame(ivy, k1)
 const gk = flatten(await owner(`games/${k1}`))
 check(gk && gk.keep && gk.count === 0, 'a kept-forever ether survives its last player leaving')
 check((await owner(`lobby/${k1}`))?.count === 0, 'and stays in the lobby, empty')
 await allowed('someone joins the empty kept ether', () => enterGame(gina, k1, 'Gina'))
 await denied('its last player can\'t delete a kept ether', () => gina.update(etherRemoval(k1)))
-const a3 = await createGame(gina, 'public', 'Auto 3', 'Gina')
+const a3 = await createGame(gina, 'public', 'Ether 6', 'Gina')
 await denied('an empty lobby entry for an auto-delete ether', () =>
   gina.update({ [`lobby/${a3}`]: { name: 'x', hostName: 'x', host: 'gina', createdAt: 1, count: 0, status: 'playing' } }))
 
@@ -261,7 +266,7 @@ console.log('Etherverse statistics')
 const stat = async (name) => (await owner(`zigbeeWarsAdmin/stats/${name}/n`)) ?? 0
 const [jack, kate] = await Promise.all(['jack', 'kate'].map(as))
 const before = { ethers: await stat('ethers'), kills: await stat('kills'), missiles: await stat('missiles') }
-const st = await createGame(jack, 'public', 'Stats', 'Jack')
+const st = await createGame(jack, 'public', 'Ether 7', 'Jack')
 await enterGame(kate, st, 'Kate')
 check((await stat('ethers')) === before.ethers + 1, 'creating an ether counts one')
 await Promise.all([fire(jack, st, 12, MAX_MISSILE - 1), fire(kate, st, 13, MAX_MISSILE - 1)])
@@ -292,7 +297,7 @@ await owner('zigbeeWarsAdmin', 'PATCH', await adminRecord('test-password', 1000)
 globalThis.document = { cookie: '' } // admin.js keeps a cookie; Node has none
 globalThis.location = { protocol: 'http:' }
 const dave = await as('dave')
-const e1 = await createGame(alice, 'public', 'Doomed 1', 'Alice')
+const e1 = await createGame(alice, 'public', 'Ether 8', 'Alice')
 await enterGame(bob, e1, 'Bob')
 const e2 = await createGame(carol, 'private', null, 'Carol')
 // Bob's browser marks him offline when it disconnects (like GameView does).
@@ -317,7 +322,18 @@ check(await isAdmin(dave), 'the admin is recognized')
 await denied('the admin can\'t read the key either', () => dave.get('zigbeeWarsAdmin/key'))
 await denied('someone reads the admin\'s session (and its proof)', () => mallory.get('zigbeeWarsAdmin/sessions/dave'))
 await denied('someone takes over the admin\'s session', () => mallory.update({ ['zigbeeWarsAdmin/sessions/dave']: null }))
-await denied('the admin edits an ether instead of deleting it', () => dave.update({ [`games/${e1}/meta/name`]: 'Mine now' }))
+await denied('the admin edits an ether\'s host', () => dave.update({ [`games/${e1}/meta/host`]: 'dave' }))
+await allowed('the admin renames a public ether (lobby included)', () => renameEther(dave, e1, 'The Thunderdome'))
+check((await dave.get(`games/${e1}/meta/name`)) === 'The Thunderdome' && (await dave.get(`lobby/${e1}/name`)) === 'The Thunderdome',
+  'the new name is in the ether and in the lobby')
+await allowed('a player still updates the lobby entry after the rename', () => enterGame(carol, e1, 'Carol'))
+await allowed('the admin names a private ether', () => renameEther(dave, e2, 'Secret lair'))
+await denied('the admin gives the lobby a name that isn\'t the ether\'s', () => dave.update({ [`lobby/${e1}/name`]: 'Something else' }))
+await denied('the admin renames to a 1,000-character name', () => renameEther(dave, e1, 'x'.repeat(1000)))
+await denied('a non-admin renames an ether', () => renameEther(mallory, e1, 'Pwned'))
+let named
+await allowed('the admin opens an ether with a name of their own', async () => (named = await createGame(dave, 'public', 'Gods only', 'Dave')))
+check((await dave.get(`lobby/${named}/name`)) === 'Gods only', 'and it is listed under that name')
 check(Object.keys((await dave.get('games')) || {}).includes(e2), 'the admin sees private ethers too')
 await allowed('the admin nukes an ether', () => nukeEther(dave, e1))
 check((await dave.get(`games/${e1}`)) === null && (await dave.get(`lobby/${e1}`)) === null, 'the ether and its lobby entry are gone')
@@ -332,7 +348,7 @@ await denied('the admin sets a counter to 1,000,000', () => dave.update({ ['zigb
 const left2 = Object.keys((await owner('')) || {})
 check(left2.length === 1 && left2[0] === 'zigbeeWarsAdmin', `only zigbeeWarsAdmin is left (${left2.join(', ')})`)
 await owner('zigbeeWarsAdmin/sessions/dave/at', 'PUT', Date.now() - 6 * 3600 * 1000 - 1000)
-const e3 = await createGame(alice, 'public', 'Survivor', 'Alice')
+const e3 = await createGame(alice, 'public', 'Ether 9', 'Alice')
 await denied('6 hours later, the admin login has expired', () => nukeEther(dave, e3))
 const eve = await as('eve')
 await enterGame(eve, e3, 'Eve')

@@ -12,7 +12,7 @@
     <p v-else-if="!game || !me">Tuning in…</p>
 
     <template v-else>
-      <p v-if="game.name" class="roomname">{{ game.name }}</p>
+      <p v-if="game.name" class="roomname">{{ shownName(game.name) }}</p>
       <p class="nodes">
         <strong>{{ players.length }}</strong>/{{ MAX_PLAYERS }} nodes ·
         <strong>{{ alivePlayers.length }}</strong> alive ·
@@ -117,14 +117,14 @@
           class="chip"
           :class="{ me: p.uid === uid, dead: !p.alive, offline: !p.online, winner: p.uid === game.winner }"
           :title="!p.alive ? 'blown up' : p.online ? 'online' : 'offline'"
-        >{{ p.name }}{{ p.uid === uid ? ' (you)' : '' }}</span>
+        >{{ shownName(p.name) }}{{ p.uid === uid ? ' (you)' : '' }}</span>
       </div>
 
       <template v-if="feed.length">
         <h3 class="section-title">Casualties</h3>
         <ul class="feed">
           <li v-for="k in feed" :key="k.at + k.victim">
-            <strong>{{ k.byName }}</strong> blew up <strong>{{ k.victimName }}</strong> on CH {{ k.slot }}
+            <strong>{{ shownName(k.byName) }}</strong> blew up <strong>{{ shownName(k.victimName) }}</strong> on CH {{ k.slot }}
           </li>
         </ul>
       </template>
@@ -150,7 +150,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   SLOTS, MISSILE_HIDDEN_MS, MISSILE_WARNING_MS, MAX_MISSILE, MISSILE_RELOAD_RATE, MAX_PLAYERS, ABANDON_MS,
-  playerList, flatten, firstBlood, lastOneOut, etherRemoval, isSlot, respawn, enterGame, leaveGame, ensureShip, moveShip, fire, die, claimVictory
+  playerList, flatten, firstBlood, lastOneOut, etherRemoval, isSlot, respawn, enterGame, leaveGame, ensureShip, moveShip, fire, die, claimVictory, shownName
 } from '../game.js'
 import { NUKED } from '../admin.js'
 
@@ -184,7 +184,7 @@ const playing = computed(() => game.value?.status === 'playing')
 const canAct = computed(() => playing.value && me.value?.alive)
 const canFire = computed(() => canAct.value && ammo.value > 0)
 const won = computed(() => game.value?.status === 'over' && game.value.winner === uid)
-const winnerName = computed(() => (game.value?.winner ? nameOf(game.value.winner) : 'Nobody'))
+const winnerName = computed(() => (game.value?.winner ? shownName(nameOf(game.value.winner)) : 'Nobody'))
 const feed = computed(() =>
   Object.values(game.value?.kills || {}).sort((a, b) => b.at - a.at).slice(0, 8)
 )
@@ -193,7 +193,7 @@ const myDeathText = computed(() => {
   const k = Object.values(game.value?.kills || {})
     .filter((k) => k.victim === uid)
     .sort((a, b) => b.at - a.at)[0]
-  return k ? `${k.byName} blew you up on CH ${k.slot}.` : ''
+  return k ? `${shownName(k.byName)} blew you up on CH ${k.slot}.` : ''
 })
 const statusClass = computed(() => ({
   won: won.value,

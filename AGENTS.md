@@ -144,6 +144,7 @@ zw/                 "Zigbee Wars 2.0": an online multiplayer game on Firebase. â
                     writes database.rules.json from it.
   firebase.json     Emulator config, for the rules tests.
   test/rules.test.mjs   Tests the rules with the real game code (see below).
+  test/profanity.test.mjs  The player-name filter (node zw/test/profanity.test.mjs).
   scripts/admin-setup.mjs   Makes the zigbeeWarsAdmin record (admin password).
   scripts/build-rules.mjs   Runs the rules generator (npm run build:zw-rules).
   src/
@@ -152,7 +153,8 @@ zw/                 "Zigbee Wars 2.0": an online multiplayer game on Firebase. â
     components/GameView.vue   One game: the 16 channels, players, result.
     components/AdminView.vue  Etherverse administration (password, ethers, wipe).
     components/ChristmasOverlay.vue  Seasonal greeting (Dec 18 â€“ Jan 2).
-    admin.js          Admin login (PBKDF2 proof), nuke an ether, wipe.
+    admin.js          Admin login (PBKDF2 proof), rename or nuke an ether, wipe.
+    profanity.js      The player-name filter (isProfane) and its witty refusals.
     config.js         THE place for every number: magazine (MAX_MISSILE),
                       reload (MISSILE_RELOAD_RATE), missile timing, player
                       cap, channels, name lengths, admin login length.
@@ -511,10 +513,24 @@ player can type their name (up to 24 characters). It's stored in the
 Without one they're "Player N" for the visit, the smallest N not used by
 anyone online (`online/<uid>` in the database).
 
-"New public ether" lists the ether in the lobby on the menu under a name the
-player can type (up to 40 characters); without one it's "Ether N", the
-smallest N not used in the lobby right now (`defaultRoomName` in
-`game.js`). The lobby shows the host, the number of nodes and whether the
+**Proofed against profanity and bullying** (the owner's wish). A rude or
+hurtful player name (swearing, slurs, "kys", "loser", ...) is refused with
+a random witty line from `REJECTIONS` in `zw/src/profanity.js` ("Packet
+dropped: that name failed the network's checksum of decency."), and the old
+name stays; a rude name in an old cookie is forgotten. `isProfane` is fp's
+filter, copied (apps share no code) and extended with hurtful words; it
+undoes the same spelling tricks, and also letters spelled out one by one
+("k y s"). A rude name that gets in anyway (old records, the console) is
+shown as "Redacted node" (`shownName` in `game.js`) in the lobby, the node
+list, the casualty feed and the result. Client-side only, like fp's: the
+rules can't undo spelling tricks. To add a word, add it to a list and a
+name to `zw/test/profanity.test.mjs`. **Players can't name ethers:** "New
+public ether" lists it in the lobby as "Ether N", the smallest N not used
+in the lobby right now (`defaultRoomName` in `game.js`), and the rules
+refuse any other name (`ETHER_NAME_PATTERN` in `config.js`) and any lobby
+name that isn't the ether's own. Only the etherverse administration names
+ethers: a logged-in admin gets a name box on the menu, and a Rename button
+for every ether (public or private) on the admin page. The lobby shows the host, the number of nodes and whether the
 host is still alone. "New private ether" gives a link (`/zw/?ether=<id>`; old `?game=` links still work) to send to
 anyone. There's **no waiting room**: the battle is on as soon as the ether
 is created, so the creator can sit in it alone (fly around, fire at
@@ -658,7 +674,7 @@ once is about the limit before it needs the paid plan.
 **Etherverse administration.** The "Etherverse administration" button
 (top right of the menu, or `/zw/?admin`) asks for the admin password and
 then lists every ether (public, private, and empty leftovers), with a
-Delete button each, and a big red "Wipe the etherverse!" that deletes
+Rename and a Delete button each, and a big red "Wipe the etherverse!" that deletes
 everything in the database except `zigbeeWarsAdmin`. Players in a deleted
 ether see "Etherverse god nuked your ether!" (GameView treats an ether
 vanishing as a nuke, since only admins can delete one). A login lasts 6

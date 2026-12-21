@@ -38,7 +38,9 @@ zw/
   src/
     config.js             EVERY number (see §4). Imported by game, components, rules, tests.
     game.js               Data layout (comment at the top) + all game actions.
-    admin.js              Admin login (PBKDF2 proof), nuke, wipe, stats reset, STATS labels.
+    admin.js              Admin login (PBKDF2 proof), rename, nuke, wipe, stats reset, STATS labels.
+    profanity.js          Player-name filter (isProfane, copied from fp/ and extended with
+                          hurtful words) + REJECTIONS. Tested by test/profanity.test.mjs.
     firebaseConfig.js     Public web config (not a secret). Empty databaseURL = local mode.
     playerName.js         zwPlayerName cookie.
     main.js
@@ -86,7 +88,9 @@ token for any `uid`: that's how the tests play as Alice, Bob and Mallory.
 All tunables are in `src/config.js`: `MAX_MISSILE`, `MISSILE_RELOAD_RATE`,
 `MISSILE_HIDDEN_MS`, `MISSILE_WARNING_MS`, `RELOAD_SLACK`, `MAX_PLAYERS`,
 `ABANDON_MS`, `KILL_FEED_KEEP_MS`, `FIRST_CHANNEL`/`LAST_CHANNEL`, `NAME_MAX`,
-`PLAYER_NAME_MAX`, `ADMIN_MS`.
+`PLAYER_NAME_MAX`, `ADMIN_MS`, and one non-number: `ETHER_NAME_PATTERN`
+(the only ether name a non-admin may write, `^Ether [1-9][0-9]*$`; the rules
+regex can't use `{n,m}`, so the length comes from `NAME_MAX`).
 
 - `game.js` does `export * from './config.js'`, so components import
   everything game-related from `game.js`.
@@ -136,7 +140,15 @@ with every change. Principles behind it:
    death (`pruneKills`), so a clock disagreement can never block a death.
 8. **Deletion of an ether** = `etherRemoval(id)`: games, missiles, mag, ships,
    lobby. Order matters for onDisconnect (games last; see §7).
-9. **Nothing from the database is rendered as HTML** (no `v-html`). The client
+9. **Names.** Ether names: the rules accept only `ETHER_NAME_PATTERN` unless
+   the writer is an admin (`etherName`), `lobby/<id>/name` must equal
+   `games/<id>/meta/name` in the same write, and an admin may rewrite both
+   later (`adminRenames`, `renameEther` in admin.js; `meta` is otherwise
+   write-once). Player names are filtered on the client only (`isProfane`
+   in App.vue's `saveName`), and every name shown goes through `shownName`
+   (game.js), which masks a rude one as "Redacted node". Raw names are still
+   what gets written (kill records etc.); the admin page shows them raw.
+10. **Nothing from the database is rendered as HTML** (no `v-html`). The client
    validates incoming missiles (`isSlot`, sender is a player), caps tracking at
    200 flights, and runs one animation loop for all of them.
 
@@ -207,7 +219,7 @@ npm run test:zw-rules
 
 Regenerates the rules, starts the emulator (`firebase-tools@16.0.0`, needs
 Java), runs `test/rules.test.mjs`, stops it. Expect "N passed, 0 failed"
-(124 as of 2026-12-19). Structure of the test file:
+(138 as of 2026-12-21). Structure of the test file:
 
 - `as(uid)` = a player connection; `owner(path, method, body)` = REST as the
   database owner (bypasses rules, like the console; use `PATCH` on
